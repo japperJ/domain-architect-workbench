@@ -1,6 +1,35 @@
 import { expect, test } from "@playwright/test";
 
+import { resetE2eDatabase } from "./support/database";
+
 const SEED_TITLE = "Add delivery-window to click-and-collect confirmation email";
+
+const SEED_EXAMPLES = [
+  {
+    key: "quick-change",
+    title: SEED_TITLE,
+    tier: "quick-change",
+    totalScore: 2,
+  },
+  {
+    key: "standard-change",
+    title: "Expose real-time stock availability to partner marketplace API",
+    tier: "standard-change",
+    totalScore: 11,
+  },
+  {
+    key: "major-implementation",
+    title: "Launch usage-based subscription billing in a new region",
+    tier: "major-implementation",
+    totalScore: 20,
+  },
+] as const;
+
+// The Playwright run shares one temporary database, so each test starts from a
+// clean state regardless of which spec file ran before it.
+test.beforeEach(() => {
+  resetE2eDatabase();
+});
 
 const CORE_ARTIFACTS = [
   { key: "task-brief", title: "Task Brief" },
@@ -196,9 +225,7 @@ test.describe("Walking skeleton — Quick Change Seed Example to readable Output
 
     const examplesResponse = await request.get("/api/examples");
     expect(examplesResponse.status()).toBe(200);
-    expect(await examplesResponse.json()).toEqual([
-      { key: "quick-change", title: SEED_TITLE, tier: "quick-change", totalScore: 2 },
-    ]);
+    expect(await examplesResponse.json()).toEqual(SEED_EXAMPLES);
 
     const loadResponse = await request.post("/api/examples/quick-change/load");
     expect(loadResponse.status()).toBe(201);
