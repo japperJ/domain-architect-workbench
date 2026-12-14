@@ -28,6 +28,29 @@ const CORE_KEYS = [
   "review-checklist",
 ];
 
+const STANDARD_KEYS = [
+  "domain-context",
+  "as-is-to-be",
+  "options-tradeoffs",
+  "adr",
+  "interface-data-contracts",
+  "nfr-checklist",
+  "risks-dependencies",
+  "delivery-slices",
+  "validation-plan",
+];
+
+const MAJOR_KEYS = [
+  "stakeholder-capability-map",
+  "context-map",
+  "target-architecture",
+  "transition-plan",
+  "business-case",
+  "phased-roadmap",
+  "governance-operability-security",
+  "outcome-review-plan",
+];
+
 let temp: TempDatabase;
 let workbench: TestWorkbench;
 
@@ -49,7 +72,7 @@ afterEach(() => {
 });
 
 describe("Seed Examples query", () => {
-  it("lists the Quick Change Seed Example with key, title, Tier, and total score", async () => {
+  it("lists all three Seed Examples with key, title, Tier, and total score", async () => {
     await expect(workbench.services.listExamples()).resolves.toEqual([
       {
         key: "quick-change",
@@ -57,7 +80,132 @@ describe("Seed Examples query", () => {
         tier: "quick-change",
         totalScore: 2,
       },
+      {
+        key: "standard-change",
+        title: "Expose real-time stock availability to partner marketplace API",
+        tier: "standard-change",
+        totalScore: 11,
+      },
+      {
+        key: "major-implementation",
+        title: "Launch usage-based subscription billing in a new region",
+        tier: "major-implementation",
+        totalScore: 20,
+      },
     ]);
+  });
+});
+
+describe("loading the Standard Change and Major Implementation Seed Examples", () => {
+  const cases = [
+    {
+      key: "standard-change",
+      title: "Expose real-time stock availability to partner marketplace API",
+      totalScore: 11,
+      tier: "standard-change",
+      keys: [...CORE_KEYS, ...STANDARD_KEYS],
+      groupCounts: { core: 8, standard: 9, major: 0 },
+    },
+    {
+      key: "major-implementation",
+      title: "Launch usage-based subscription billing in a new region",
+      totalScore: 20,
+      tier: "major-implementation",
+      keys: [...CORE_KEYS, ...STANDARD_KEYS, ...MAJOR_KEYS],
+      groupCounts: { core: 8, standard: 9, major: 8 },
+    },
+  ] as const;
+
+  for (const testCase of cases) {
+    it(`loads the ${testCase.key} Seed Example as a persisted Task with deterministic Revision 1, full Artifact membership, and no AI Tailoring`, async () => {
+      const example = getSeedExample(testCase.key);
+      expect(example).toBeDefined();
+      if (!example) return;
+
+      const detail = await workbench.services.loadSeedExample(testCase.key);
+
+      expect(detail.title).toBe(testCase.title);
+      expect(detail.rawRequest).toBe(example.intake.rawRequest);
+      expect(detail.desiredOutcome).toBe(example.intake.desiredOutcome);
+      expect(detail.requester).toBe(example.intake.requester);
+      expect(detail.affectedSystems).toEqual(example.intake.affectedSystems);
+      expect(detail.constraints).toBe(example.intake.constraints);
+      expect(detail.factorScores).toEqual(example.intake.factorScores);
+      expect(detail.totalScore).toBe(testCase.totalScore);
+      expect(detail.tierRecommendation).toBe(testCase.tier);
+      expect(detail.tierOverride).toBeNull();
+      expect(detail.effectiveTier).toBe(testCase.tier);
+      expect(detail.packTierMismatch).toBe(false);
+      expect(detail.latestRevisionNumber).toBe(1);
+
+      const revision = detail.latestRevision;
+      expect(revision.number).toBe(1);
+      expect(revision.source).toBe("generated");
+      expect(revision.baseRevisionNumber).toBeNull();
+      expect(revision.packTier).toBe(testCase.tier);
+      expect(revision.aiTailoring).toEqual({
+        requested: false,
+        outcome: "not_requested",
+        model: null,
+        tailoredKeys: [],
+        fallenBackKeys: [],
+        message: null,
+      });
+
+      expect(revision.artifacts.map((artifact) => artifact.key)).toEqual(testCase.keys);
+      expect(revision.artifacts.map((artifact) => artifact.position)).toEqual(
+        testCase.keys.map((_, index) => index + 1),
+      );
+      expect(revision.artifacts).toHaveLength(testCase.keys.length);
+      for (const group of ["core", "standard", "major"] as const) {
+        expect(revision.artifacts.filter((artifact) => artifact.group === group)).toHaveLength(
+          testCase.groupCounts[group],
+        );
+      }
+      for (const [index, snapshot] of revision.artifacts.entries()) {
+        const catalogEntry = ARTIFACT_CATALOG[index];
+        expect(snapshot.key).toBe(catalogEntry.key);
+        expect(snapshot.title).toBe(catalogEntry.title);
+        expect(snapshot.group).toBe(catalogEntry.group);
+        expect(snapshot.position).toBe(catalogEntry.position);
+        const definition = getArtifactDefinition(snapshot.key);
+        expect(definition).toBeDefined();
+        if (definition) {
+          expect(validateStructure(snapshot.markdown, definition).ok, snapshot.key).toBe(true);
+        }
+        expect(snapshot.markdown).not.toMatch(/\bRevision\s+\d+\b/i);
+      }
+
+      expect(detail.revisions).toHaveLength(1);
+      expect(detail.revisions[0].packTier).toBe(testCase.tier);
+      expect(detail.auditTrail.map((event) => event.type)).toEqual([
+        "task_created",
+        "pack_generated",
+      ]);
+      expect(detail.auditTrail[0].details).toMatchObject({
+        effectiveTier: testCase.tier,
+        tierRecommendation: testCase.tier,
+        totalScore: testCase.totalScore,
+        override: null,
+      });
+    });
+  }
+
+  it("creates a separate persisted Task with identical deterministic Artifacts each time any Seed Example is loaded", async () => {
+    const loaded = [];
+    for (const key of ["quick-change", "standard-change", "major-implementation", "standard-change"]) {
+      loaded.push(await workbench.services.loadSeedExample(key));
+    }
+    expect(new Set(loaded.map((detail) => detail.id)).size).toBe(4);
+    expect(loaded[1].id).not.toBe(loaded[3].id);
+    expect(loaded[3].latestRevision.artifacts).toEqual(loaded[1].latestRevision.artifacts);
+    expect(loaded[0].latestRevision.artifacts).toHaveLength(8);
+    expect(loaded[1].latestRevision.artifacts).toHaveLength(17);
+    expect(loaded[2].latestRevision.artifacts).toHaveLength(25);
+
+    const tasks = await workbench.services.listTasks();
+    expect(tasks).toHaveLength(4);
+    expect(new Set(tasks.map((task) => task.id))).toEqual(new Set(loaded.map((detail) => detail.id)));
   });
 });
 
@@ -216,7 +364,7 @@ describe("Task list and Task detail", () => {
     expect(tasks.map((task) => task.id)).toEqual([created.id]);
     const detail = await reopened.services.getTaskDetail(created.id);
     expect(detail).toEqual(created);
-    await expect(reopened.services.listExamples()).resolves.toHaveLength(1);
+    await expect(reopened.services.listExamples()).resolves.toHaveLength(3);
   });
 });
 
