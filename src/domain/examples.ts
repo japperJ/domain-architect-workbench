@@ -35,10 +35,71 @@ const QUICK_CHANGE_INTAKE: Intake = {
   },
 };
 
+const STANDARD_CHANGE_INTAKE: Intake = {
+  title: "Expose real-time stock availability to partner marketplace API",
+  rawRequest:
+    "A partner marketplace wants to show live stock availability for our products on their listings. Expose a read-only endpoint on the partner API that returns current available-to-sell quantities per product and location, using the inventory service as the source of truth. The endpoint must be versioned and documented for partner onboarding.",
+  desiredOutcome:
+    "Partner marketplace listings show near-real-time stock availability for our products so customers do not order items that are out of stock.",
+  requester: "Partnerships & Integrations team",
+  affectedSystems: [
+    "Partner API Gateway",
+    "Inventory Service",
+    "Partner Marketplace Integration",
+    "Partnerships & Integrations team",
+  ],
+  constraints:
+    "Read-only exposure of existing inventory data; no changes to stock reservation logic; partner traffic must not degrade storefront checkout performance; partner authentication and rate limits must follow current API policy.",
+  factorScores: {
+    blastRadius: 2,
+    reversibility: 1,
+    dataContractImpact: 2,
+    nfrSecurityCompliance: 2,
+    uncertaintyNovelty: 1,
+    dependencyCoordination: 2,
+    investmentStrategicImpact: 1,
+  },
+};
+
+const MAJOR_IMPLEMENTATION_INTAKE: Intake = {
+  title: "Launch usage-based subscription billing in a new region",
+  rawRequest:
+    "Launch usage-based subscription billing for customers in the EU region. Billing must meter product usage, apply regional tax rules, issue invoices in EUR, support payment methods used in the region, and integrate with revenue recognition and customer support tooling. The launch requires a phased migration of existing subscription contracts and formal finance and compliance sign-off.",
+  desiredOutcome:
+    "Customers in the EU region can subscribe to usage-based plans, receive accurate EUR invoices, and existing subscriptions migrate without billing interruptions.",
+  requester: "Finance & Revenue Operations",
+  affectedSystems: [
+    "Billing Engine",
+    "Usage Metering Pipeline",
+    "EU Tax & Compliance",
+    "Payments Provider",
+    "Customer Support Tooling",
+  ],
+  constraints:
+    "Finance and compliance sign-off is required before go-live; existing subscription contracts must migrate without service interruption; invoices must be issued in EUR with regional tax rules; usage data retention and audit requirements must be met.",
+  factorScores: {
+    blastRadius: 3,
+    reversibility: 3,
+    dataContractImpact: 3,
+    nfrSecurityCompliance: 3,
+    uncertaintyNovelty: 2,
+    dependencyCoordination: 3,
+    investmentStrategicImpact: 3,
+  },
+};
+
 export const SEED_EXAMPLES: readonly SeedExample[] = [
   {
     key: "quick-change",
     intake: QUICK_CHANGE_INTAKE,
+  },
+  {
+    key: "standard-change",
+    intake: STANDARD_CHANGE_INTAKE,
+  },
+  {
+    key: "major-implementation",
+    intake: MAJOR_IMPLEMENTATION_INTAKE,
   },
 ];
 

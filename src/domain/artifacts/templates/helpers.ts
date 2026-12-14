@@ -26,6 +26,11 @@ export function checklist(items: readonly string[]): string {
   return items.map((item) => `- [ ] ${item}`).join("\n");
 }
 
+/** Wraps Mermaid source in a fenced code block. */
+export function mermaid(source: string): string {
+  return ["```mermaid", source.trim(), "```"].join("\n");
+}
+
 export function escapeTableCell(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
 }
