@@ -75,7 +75,7 @@ export function LoadExampleMenu({
     <div ref={containerRef} className="relative">
       <Button
         ref={triggerRef}
-        variant="primary"
+        variant="secondary"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

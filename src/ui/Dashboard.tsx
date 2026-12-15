@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import type { SeedExampleSummary } from "@/domain/examples";
 import type { TaskDetail, TaskSummary } from "@/domain/types";
 import { ApiClientError, apiFetch } from "./api";
+import { buttonClasses } from "./Button";
 import { Callout } from "./Callout";
 import { formatTimestamp } from "./format";
 import { LoadExampleMenu } from "./LoadExampleMenu";
@@ -108,9 +109,9 @@ function EmptyState() {
         Load the Quick Change Seed Example to see how a right-sized Task becomes a complete
         Output Pack, ready to read in a Task Workspace.
       </p>
-      <div className="mt-6 flex items-center gap-3 font-mono text-xs text-ink-muted">
+      <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
         <span aria-hidden="true" className="h-px w-10 bg-rule-strong" />
-        <span>Use “Load example” above to begin</span>
+        <span>Use “New Task” to capture an incoming request, or “Load example” to begin</span>
       </div>
     </div>
   );
@@ -195,6 +196,21 @@ export function Dashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+          <Link href="/tasks/new" className={buttonClasses("primary", "md")}>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className="h-4 w-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M10 4.5v11M4.5 10h11" />
+            </svg>
+            New Task
+          </Link>
           <LoadExampleMenu
             examples={state.status === "ready" ? state.examples : []}
             loadingKey={loadingKey}
