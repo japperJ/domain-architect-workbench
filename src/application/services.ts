@@ -27,6 +27,7 @@ import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from
 import {
   parseArtifactEditInput,
   parseCreateTaskInput,
+  parseRegenerateInput,
   parseRevisionNumber,
   parseTierChangeInput,
 } from "./requests";
@@ -44,6 +45,7 @@ export interface WorkbenchServices {
   listTasks(): Promise<TaskSummary[]>;
   getTaskDetail(taskId: string): Promise<TaskDetail>;
   changeTier(taskId: string, input: unknown): Promise<TaskDetail>;
+  regenerate(taskId: string, input?: unknown): Promise<TaskDetail>;
   editArtifact(taskId: string, artifactKey: string, input: unknown): Promise<TaskDetail>;
   getRevision(taskId: string, revisionNumber: unknown): Promise<RevisionDetail>;
   restoreRevision(taskId: string, revisionNumber: unknown): Promise<TaskDetail>;
@@ -272,6 +274,77 @@ export function createWorkbenchServices(
   }
 
   /**
+   * Regenerates the Output Pack from the Task's current Intake and effective
+   * Tier as a new `regenerated` Revision. AI Tailoring is not wired in this
+   * slice: an explicit request is rejected with 409 before any database write,
+   * clock tick, or ID allocation. Deterministic Regeneration appends the full
+   * Deterministic Pack for the effective Tier without modifying earlier
+   * Revisions, the Intake, scoring, Tier Override, or effective Tier.
+   */
+  async function regenerate(taskId: string, input: unknown = {}): Promise<TaskDetail> {
+    const parsed = parseRegenerateInput(input);
+
+    const existingTask = repository.getTask(taskId);
+    if (!existingTask) {
+      throw notFoundError(`Task "${taskId}" was not found.`);
+    }
+    // AI Tailoring is not available in this slice. The guard runs after body
+    // validation and Task lookup, before any clock, ID, or database write.
+    if (parsed.aiTailoring) {
+      throw aiUnavailableError();
+    }
+
+    repository.runInTransaction(() => {
+      const task = repository.getTask(taskId);
+      if (!task) {
+        throw notFoundError(`Task "${taskId}" was not found.`);
+      }
+
+      const intake: Intake = {
+        title: task.title,
+        rawRequest: task.rawRequest,
+        desiredOutcome: task.desiredOutcome,
+        requester: task.requester,
+        affectedSystems: [...task.affectedSystems],
+        constraints: task.constraints,
+        factorScores: { ...task.factorScores },
+      };
+      const ctx = createArtifactContext(intake, task.tierOverride);
+      const artifacts = buildDeterministicPack(ctx);
+
+      const timestamp = clock.now();
+      const number = repository.getNextRevisionNumber(taskId);
+      const revision: RevisionRecord = {
+        id: ids.next(),
+        taskId,
+        number,
+        source: "regenerated",
+        baseRevisionNumber: null,
+        packTier: ctx.effectiveTier,
+        createdAt: timestamp,
+        aiTailoring: notRequestedAiTailoring(),
+      };
+
+      repository.insertRevision(revision, artifacts);
+      repository.touchTaskUpdatedAt(taskId, timestamp);
+      repository.insertAuditEvent({
+        taskId,
+        type: "pack_generated",
+        timestamp,
+        revisionNumber: number,
+        details: {
+          revisionNumber: number,
+          packTier: ctx.effectiveTier,
+          source: "regenerated",
+          aiOutcome: revision.aiTailoring.outcome,
+        },
+      });
+    });
+
+    return getTaskDetail(taskId);
+  }
+
+  /**
    * Saves one Artifact's Markdown as a new edited Revision of the latest
    * Revision. Every other Artifact is copied unchanged, and the base Revision's
    * pack Tier and AI Tailoring metadata are carried forward verbatim.
@@ -432,6 +505,7 @@ export function createWorkbenchServices(
     listTasks,
     getTaskDetail: async (taskId: string) => getTaskDetail(taskId),
     changeTier,
+    regenerate,
     editArtifact,
     getRevision,
     restoreRevision,

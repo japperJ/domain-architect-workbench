@@ -33,6 +33,7 @@ import { DiscardChangesDialog } from "./DiscardChangesDialog";
 import { Field, controlClasses } from "./Field";
 import { formatTimestamp, revisionSourceLabel } from "./format";
 import { useNotice } from "./NoticeProvider";
+import { RegenerateDialog } from "./RegenerateDialog";
 import { RestoreRevisionDialog } from "./RestoreRevisionDialog";
 import { RevisionsPanel } from "./RevisionsPanel";
 import { ErrorState, LoadingState } from "./states";
@@ -176,6 +177,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [view, setView] = useState<WorkspaceView>("output-pack");
   const [changeTierOpen, setChangeTierOpen] = useState(false);
+  const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [editor, dispatchEditor] = useReducer(artifactEditorReducer, CLOSED_ARTIFACT_EDITOR);
   const [pendingDiscard, setPendingDiscard] = useState<PendingGuardedAction | null>(null);
   const [savedNotice, setSavedNotice] = useState<SavedArtifactNotice | null>(null);
@@ -510,6 +512,33 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     }, `restoring Revision ${revision.number}`);
   }
 
+  function requestRegenerate() {
+    confirmDiscard(() => {
+      setRestoreTarget(null);
+      setRegenerateOpen(true);
+    }, "opening the Regenerate dialog");
+  }
+
+  function handleRegenerated(updated: TaskDetail) {
+    setState({ status: "ready", detail: updated });
+    setEarlierRevision(null);
+    setSavedNotice(null);
+    setCopyNotice(null);
+    setRestoreTarget(null);
+    setRegenerateOpen(false);
+    setRevisionViewError(null);
+    setNavigatorOpen(false);
+    dispatchEditor({ type: "discard" });
+    setSelectedKey((current) =>
+      updated.latestRevision.artifacts.some((artifact) => artifact.key === current)
+        ? current
+        : (updated.latestRevision.artifacts[0]?.key ?? null),
+    );
+    announce(
+      `Output Pack regenerated as Revision ${updated.latestRevisionNumber} for ${tierLabel(updated.effectiveTier)}.`,
+    );
+  }
+
   function handleRestored(updated: TaskDetail, sourceRevisionNumber: number) {
     setState({ status: "ready", detail: updated });
     setEarlierRevision(null);
@@ -616,12 +645,26 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           onNavigate={(proceed) => confirmDiscard(proceed, "leaving for the dashboard")}
         />
         <div className="border-b border-rule pb-6">
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
-            Task Workspace
-          </p>
-          <h1 className="mt-2 max-w-4xl font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">
-            {detail.title}
-          </h1>
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+            <div className="min-w-0">
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
+                Task Workspace
+              </p>
+              <h1 className="mt-2 max-w-4xl font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">
+                {detail.title}
+              </h1>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                onClick={requestRegenerate}
+                aria-haspopup="dialog"
+                disabled={editor.status === "saving"}
+              >
+                Regenerate
+              </Button>
+            </div>
+          </div>
           <div
             role="group"
             aria-label="Task status"
@@ -965,6 +1008,14 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           detail={detail}
           onClose={() => setChangeTierOpen(false)}
           onUpdated={handleTierUpdated}
+        />
+      ) : null}
+
+      {regenerateOpen ? (
+        <RegenerateDialog
+          detail={detail}
+          onClose={() => setRegenerateOpen(false)}
+          onRegenerated={handleRegenerated}
         />
       ) : null}
 
