@@ -438,6 +438,157 @@ test.describe("unsaved-change protection", () => {
     expect(detail.auditTrail).toHaveLength(2);
   });
 
+  test("guards browser Back history navigation with unsaved changes, preserves the draft on cancel, and discards on confirm", async ({
+    page,
+    request,
+  }) => {
+    await loadSeedFromMenu(page, QUICK_TITLE);
+    const taskId = taskIdFromUrl(page);
+
+    await editButton(page).click();
+    const textarea = editor(page);
+    const draft = "# History draft\n\nDo not lose me on browser Back.";
+    await textarea.fill(draft);
+    await expect(
+      livePreview(page).getByRole("heading", { level: 1, name: "History draft" }),
+    ).toBeVisible();
+
+    // Back is cancelled while the discard dialog is open; the draft stays intact.
+    const firstBack = page.goBack({ timeout: 1000 }).catch(() => null);
+    const dialog = discardDialog(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("going back");
+    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await expect(textarea).toHaveValue(draft);
+    expect(
+      await page.evaluate(() => {
+        const event = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      }),
+    ).toBe(true);
+
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await firstBack;
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await expect(textarea).toHaveValue(draft);
+    await expect(
+      livePreview(page).getByRole("heading", { level: 1, name: "History draft" }),
+    ).toBeVisible();
+
+    // History remains sane after cancel: a second Back asks again and Discard leaves.
+    const secondBack = page.goBack({ timeout: 1000 }).catch(() => null);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("going back");
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await secondBack;
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("link", { name: new RegExp(escapeRegExp(QUICK_TITLE)) }),
+    ).toBeVisible();
+
+    const detail = await (await request.get(`/api/tasks/${taskId}`)).json();
+    expect(detail.revisions).toHaveLength(1);
+    expect(detail.latestRevisionNumber).toBe(1);
+  });
+
+  test("guards browser Back with unsaved changes when the Navigation API is unavailable", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "navigation", { value: undefined, configurable: true });
+    });
+    await loadSeedFromMenu(page, QUICK_TITLE);
+    const taskId = taskIdFromUrl(page);
+    expect(
+      await page.evaluate(
+        () => typeof (window as unknown as { navigation?: unknown }).navigation,
+      ),
+    ).toBe("undefined");
+
+    await editButton(page).click();
+    const textarea = editor(page);
+    const draft = "# Fallback draft\n\nKeep me through history fallback.";
+    await textarea.fill(draft);
+
+    const dialog = discardDialog(page);
+    await page.evaluate(() => window.history.back());
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await expect(textarea).toHaveValue(draft);
+
+    await page.evaluate(() => window.history.back());
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("link", { name: new RegExp(escapeRegExp(QUICK_TITLE)) }),
+    ).toBeVisible();
+  });
+
+  test("allows clean browser Back and Forward without warning and guards Forward while editing", async ({
+    page,
+  }) => {
+    await loadSeedFromMenu(page, QUICK_TITLE);
+    const taskId = taskIdFromUrl(page);
+    const taskHeading = page.getByRole("heading", { level: 1, name: QUICK_TITLE });
+    const dialog = discardDialog(page);
+
+    // Clean Back and Forward traverse history without any dialog.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("link", { name: new RegExp(escapeRegExp(QUICK_TITLE)) }),
+    ).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await expect(taskHeading).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
+    // Create a forward history entry (Back to dashboard via the app link), then
+    // return to the Task with clean browser Back so Forward targets the dashboard.
+    await page.getByRole("link", { name: /Back to dashboard/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await expect(taskHeading).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
+    await editButton(page).click();
+    const textarea = editor(page);
+    const draft = "# Forward draft\n\nKeep me while moving forward.";
+    await textarea.fill(draft);
+
+    const firstForward = page.goForward({ timeout: 1000 }).catch(() => null);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("going forward");
+    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await firstForward;
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+    await expect(textarea).toHaveValue(draft);
+
+    const secondForward = page.goForward({ timeout: 1000 }).catch(() => null);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await secondForward;
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("link", { name: new RegExp(escapeRegExp(QUICK_TITLE)) }),
+    ).toBeVisible();
+  });
+
   test("warns before leaving for the dashboard with unsaved changes and preserves the editor on cancel", async ({
     page,
     request,

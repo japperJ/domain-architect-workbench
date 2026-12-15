@@ -9,6 +9,9 @@ const MAX_LABEL_LENGTH = 48;
  */
 export function sanitizeMermaidLabel(value: string, fallback = "Unnamed item"): string {
   const cleaned = value
+    // Undo the Markdown inline escaping applied when the Artifact context is
+    // sanitized, so the diagram label reflects the original Intake text.
+    .replace(/\\([\\`*_[\]<>#~|+\-=.)])/g, "$1")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/["\\`[\]{}()<>|#;]/g, " ")
     .replace(/\s+/g, " ")

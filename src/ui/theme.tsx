@@ -11,8 +11,9 @@ import {
 } from "react";
 
 import { THEME_STORAGE_KEY } from "./theme-script";
+import { resolveTheme, type Theme, type ThemeOverride } from "./themeState";
 
-export type Theme = "light" | "dark";
+export type { Theme } from "./themeState";
 
 interface ThemeContextValue {
   theme: Theme;
@@ -22,11 +23,14 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const listeners = new Set<() => void>();
+let storeVersion = 0;
 
-function notifyThemeChange(): void {
+function notifyThemeChange(): number {
+  storeVersion += 1;
   for (const listener of Array.from(listeners)) {
     listener();
   }
+  return storeVersion;
 }
 
 function applyTheme(theme: Theme): void {
@@ -85,8 +89,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // passive subscription is registered. The override keeps the control and UI
   // in sync immediately; it is ignored as soon as the store reports the change
   // (or any external system/storage update).
-  const [override, setOverride] = useState<{ base: Theme; value: Theme } | null>(null);
-  const theme = override !== null && override.base === storeTheme ? override.value : storeTheme;
+  const [override, setOverride] = useState<ThemeOverride | null>(null);
+  const theme = resolveTheme(override, storeTheme, storeVersion);
 
   const setTheme = useCallback(
     (next: Theme) => {
@@ -96,8 +100,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       } catch {
         // The chosen theme still applies for this page view when storage is unavailable.
       }
-      setOverride({ base: storeTheme, value: next });
-      notifyThemeChange();
+      const version = notifyThemeChange();
+      setOverride({ base: storeTheme, value: next, version });
     },
     [storeTheme],
   );

@@ -145,6 +145,12 @@ function emptyFirstSection(markdown: string): string {
   return `${[...lines.slice(0, firstSection + 1), "", ...lines.slice(end)].join("\n")}\n`;
 }
 
+function hideInFourBacktickFenceWithThreeBacktickLine(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  const title = lines[0];
+  return [title, "", "````markdown", "```", ...lines.slice(1), "````"].join("\n");
+}
+
 function sectionWithOnlySubheading(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   const firstSection = lines.findIndex((line) => /^## /.test(line));
@@ -264,6 +270,33 @@ const FAILURE_CASES: FailureCase[] = [
       lines.splice(headingIndex, 0, duplicate, "", "Duplicate section body.", "");
       return { status: 200, body: chatCompletionBody(`${lines.join("\n")}\n`) };
     },
+  },
+  {
+    name: "required headings hidden in a four-backtick fence containing a three-backtick line",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(
+        hideInFourBacktickFenceWithThreeBacktickLine(deterministic),
+      ),
+    }),
+  },
+  {
+    name: "extra indented ATX heading",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(
+        `${deterministic.trimEnd()}\n\nTrailing paragraph.\n\n  ## Unexpected Indented Section\n\nExtra body.\n`,
+      ),
+    }),
+  },
+  {
+    name: "extra Setext heading",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(
+        `${deterministic}\n\nUnexpected Setext Section\n---\n\nExtra body.\n`,
+      ),
+    }),
   },
   {
     name: "extra H1 heading",

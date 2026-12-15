@@ -137,6 +137,64 @@ test.describe("Theme completeness, system preference, and contrast", () => {
     await context.close();
   });
 
+  test("clears a temporary toggle override when another tab changes the theme and keeps the toggle and Mermaid in sync", async ({
+    browser,
+    request,
+  }) => {
+    await createSeedTasks(request);
+    const context = await browser.newContext({ colorScheme: "light" });
+    const pageA = await context.newPage();
+    const pageB = await context.newPage();
+    const pageErrors: string[] = [];
+    pageA.on("pageerror", (error) => pageErrors.push(error.message));
+    pageB.on("pageerror", (error) => pageErrors.push(error.message));
+
+    await pageA.goto("/");
+    await pageA.getByRole("link", { name: new RegExp(MAJOR_TITLE) }).click();
+    await expect(pageA.getByRole("heading", { level: 1, name: MAJOR_TITLE })).toBeVisible();
+    const navigator = pageA.getByRole("navigation", { name: "Artifact navigator" });
+    const pane = pageA.getByRole("region", { name: /^Artifact: / });
+    await navigator.getByRole("button", { name: /Context Map/ }).click();
+    await expect(
+      pane.getByRole("heading", { level: 1, name: "Bounded Context & Context Map" }),
+    ).toBeVisible();
+    const figure = pane.locator("[data-mermaid-diagram]").first();
+    await expect(figure).toHaveAttribute("data-mermaid-status", "ready", { timeout: 20_000 });
+    await expect(figure).toHaveAttribute("data-mermaid-theme", "light");
+
+    // Tab A toggles light → dark (creating the temporary override).
+    await pageA.getByRole("button", { name: "Switch to dark theme" }).click();
+    await expect(pageA.locator("html")).toHaveClass(/dark/);
+    await expect(pageA.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
+    await expect(figure).toHaveAttribute("data-mermaid-theme", "dark");
+
+    // Tab B shares localStorage and switches the stored theme back to light.
+    await pageB.goto("/");
+    await expect(pageB.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
+    await pageB.getByRole("button", { name: "Switch to light theme" }).click();
+    await expect(pageB.locator("html")).not.toHaveClass(/dark/);
+    await expect(pageB.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+
+    // Tab A must follow the store/document theme in its class, toggle, and Mermaid.
+    await expect(pageA.locator("html")).not.toHaveClass(/dark/);
+    await expect(pageA.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+    await expect(figure).toHaveAttribute("data-mermaid-theme", "light");
+    await expect(figure).toHaveAttribute("data-mermaid-status", "ready", { timeout: 20_000 });
+
+    // The next toggle in tab A visibly switches back to dark.
+    await pageA.getByRole("button", { name: "Switch to dark theme" }).click();
+    await expect(pageA.locator("html")).toHaveClass(/dark/);
+    await expect(pageA.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
+    await expect(figure).toHaveAttribute("data-mermaid-theme", "dark");
+    await expect(figure).toHaveAttribute("data-mermaid-status", "ready", { timeout: 20_000 });
+    expect(
+      await pageA.evaluate((key) => window.localStorage.getItem(key), "daw-theme"),
+    ).toBe("dark");
+
+    expect(pageErrors).toEqual([]);
+    await context.close();
+  });
+
   for (const theme of THEMES) {
     test(`meets WCAG AA contrast on key surfaces in the ${theme.name} theme`, async ({
       page,
