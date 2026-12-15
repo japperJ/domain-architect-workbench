@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 
 import { getServices } from "@/app/api/_lib/container";
-import { ApiError } from "@/application/errors";
+import { INTERNAL_ERROR_BODY, toErrorResponse } from "@/application/error-response";
 
 /**
  * Read-only file download for the Task's latest Revision. This endpoint uses a
@@ -37,21 +37,13 @@ export default async function handler(
     response.setHeader("Cache-Control", "no-store, no-transform");
     response.status(200).send(Buffer.from(download.body));
   } catch (error) {
-    if (error instanceof ApiError) {
-      const body: { code: string; message: string; fields?: Record<string, string> } = {
-        code: error.code,
-        message: error.message,
-      };
-      if (error.fields) {
-        body.fields = error.fields;
-      }
-      response.status(error.status).json(body);
+    const payload = toErrorResponse(error);
+    if (payload) {
+      response.status(payload.status).json(payload.body);
       return;
     }
     console.error("Unhandled export error", error);
-    response
-      .status(500)
-      .json({ code: "INTERNAL_ERROR", message: "An unexpected error occurred." });
+    response.status(500).json(INTERNAL_ERROR_BODY);
   }
 }
 

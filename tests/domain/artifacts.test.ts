@@ -870,11 +870,136 @@ describe("Structure Validation", () => {
     const reordered = [
       "# Example Artifact",
       "## Second Section",
+      "Body.",
       "## First Section",
+      "Body.",
       "### Detail",
+      "Detail body.",
     ].join("\n");
     expect(validateStructure(reordered, definition).ok).toBe(false);
     expect(validateStructure(valid.replace("### Detail", "#### Detail"), definition).ok).toBe(false);
+  });
+
+  it("rejects extra top-level H2 sections and extra H1 headings", () => {
+    const extraSection = valid.replace(
+      "## Second Section",
+      "## Extra Section\n\nExtra body.\n\n## Second Section",
+    );
+    expect(validateStructure(extraSection, definition).ok).toBe(false);
+
+    const extraH1 = valid.replace("## First Section", "# Another Top-Level Title\n\n## First Section");
+    expect(validateStructure(extraH1, definition).ok).toBe(false);
+
+    const extraH2AtEnd = `${valid}\n## Trailing Extra Section\n\nTrailing body.\n`;
+    expect(validateStructure(extraH2AtEnd, definition).ok).toBe(false);
+  });
+
+  it("rejects duplicated required headings", () => {
+    const duplicateSection = valid.replace(
+      "## Second Section",
+      "## First Section\n\nDuplicate body.\n\n## Second Section",
+    );
+    expect(validateStructure(duplicateSection, definition).ok).toBe(false);
+
+    const duplicateDetail = valid.replace(
+      "### Detail\n\nDetail body.",
+      "### Detail\n\nDetail body.\n\n### Detail\n\nDuplicate detail.",
+    );
+    expect(validateStructure(duplicateDetail, definition).ok).toBe(false);
+  });
+
+  it("rejects emptied required sections, including sections containing only subheadings", () => {
+    const emptiedFirst = [
+      "# Example Artifact",
+      "",
+      "Intro.",
+      "",
+      "## First Section",
+      "",
+      "## Second Section",
+      "",
+      "Body.",
+      "",
+      "### Detail",
+      "",
+      "Detail body.",
+      "",
+    ].join("\n");
+    expect(validateStructure(emptiedFirst, definition).ok).toBe(false);
+
+    const onlySubheading = [
+      "# Example Artifact",
+      "",
+      "## First Section",
+      "",
+      "### Extra Subheading",
+      "",
+      "## Second Section",
+      "",
+      "Body.",
+      "",
+      "### Detail",
+      "",
+      "Detail body.",
+      "",
+    ].join("\n");
+    expect(validateStructure(onlySubheading, definition).ok).toBe(false);
+
+    const emptyDetail = valid.replace("Detail body.", "");
+    expect(validateStructure(emptyDetail, definition).ok).toBe(false);
+  });
+
+  it("allows extra H3 and H4 subheadings inside a required section, including fenced code as content", () => {
+    const enriched = [
+      "# Example Artifact",
+      "",
+      "## First Section",
+      "",
+      "Body.",
+      "",
+      "### Extra Subheading",
+      "",
+      "More body.",
+      "",
+      "#### Deeper Subheading",
+      "",
+      "Deep body.",
+      "",
+      "## Second Section",
+      "",
+      "```text",
+      "code block only section body",
+      "```",
+      "",
+      "### Detail",
+      "",
+      "Detail body.",
+      "",
+    ].join("\n");
+    expect(validateStructure(enriched, definition).ok).toBe(true);
+  });
+
+  it("rejects extra subheadings that appear outside any required section", () => {
+    const beforeFirstSection = [
+      "# Example Artifact",
+      "",
+      "### Stray Heading",
+      "",
+      "Stray body.",
+      "",
+      "## First Section",
+      "",
+      "Body.",
+      "",
+      "## Second Section",
+      "",
+      "Body.",
+      "",
+      "### Detail",
+      "",
+      "Detail body.",
+    ].join("\n");
+    expect(validateStructure(beforeFirstSection, definition).ok).toBe(false);
   });
 
   it("ignores heading-like lines inside fenced code blocks", () => {
@@ -893,6 +1018,8 @@ describe("Structure Validation", () => {
       "## Second Section",
       "",
       "### Detail",
+      "",
+      "Detail body.",
       "",
     ].join("\n");
     expect(validateStructure(withFence, definition).ok).toBe(true);

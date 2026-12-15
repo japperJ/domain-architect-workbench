@@ -132,6 +132,38 @@ function replaceRequiredHeading(markdown: string, replacement: (line: string) =>
   return `${lines.join("\n")}\n`;
 }
 
+function emptyFirstSection(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  const firstSection = lines.findIndex((line) => /^## /.test(line));
+  if (firstSection === -1) {
+    return markdown;
+  }
+  const nextSection = lines.findIndex(
+    (line, index) => index > firstSection && /^## /.test(line),
+  );
+  const end = nextSection === -1 ? lines.length : nextSection;
+  return `${[...lines.slice(0, firstSection + 1), "", ...lines.slice(end)].join("\n")}\n`;
+}
+
+function sectionWithOnlySubheading(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  const firstSection = lines.findIndex((line) => /^## /.test(line));
+  if (firstSection === -1) {
+    return markdown;
+  }
+  const nextSection = lines.findIndex(
+    (line, index) => index > firstSection && /^## /.test(line),
+  );
+  const end = nextSection === -1 ? lines.length : nextSection;
+  return `${[
+    ...lines.slice(0, firstSection + 1),
+    "",
+    "### Extra Subheading",
+    "",
+    ...lines.slice(end),
+  ].join("\n")}\n`;
+}
+
 const FAILURE_CASES: FailureCase[] = [
   {
     name: "non-2xx response",
@@ -210,6 +242,51 @@ const FAILURE_CASES: FailureCase[] = [
       }
       return { status: 200, body: chatCompletionBody(`${lines.join("\n")}\n`) };
     },
+  },
+  {
+    name: "extra top-level section",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(
+        `${deterministic}\n## Extra Top-Level Section\n\nExtra body.\n`,
+      ),
+    }),
+  },
+  {
+    name: "duplicated required heading",
+    respond: (_request, deterministic) => {
+      const lines = deterministic.split(/\r?\n/);
+      const headingIndex = lines.findIndex((line) => /^## /.test(line));
+      if (headingIndex === -1) {
+        return { status: 200, body: chatCompletionBody(deterministic) };
+      }
+      const duplicate = lines[headingIndex];
+      lines.splice(headingIndex, 0, duplicate, "", "Duplicate section body.", "");
+      return { status: 200, body: chatCompletionBody(`${lines.join("\n")}\n`) };
+    },
+  },
+  {
+    name: "extra H1 heading",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(
+        deterministic.replace(/^(# .+)$/m, "$1\n\n# Another Top-Level Title\n\nExtra body."),
+      ),
+    }),
+  },
+  {
+    name: "emptied section body",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(emptyFirstSection(deterministic)),
+    }),
+  },
+  {
+    name: "section containing only a subheading",
+    respond: (_request, deterministic) => ({
+      status: 200,
+      body: chatCompletionBody(sectionWithOnlySubheading(deterministic)),
+    }),
   },
   {
     name: "network error",
@@ -567,6 +644,117 @@ describe("AI Tailoring on Regeneration", () => {
     expect(lastPrompt).toContain("Tier Override: Standard Change");
     expect(lastPrompt).toContain("Partner contract requires Standard Change Artifacts.");
   });
+
+  it.each([
+    { targetTier: "standard-change", expectedLength: 17 },
+    { targetTier: "major-implementation", expectedLength: 25 },
+  ] as const)(
+    "re-runs the pipeline and commits only the final pack when the effective Tier changes to $targetTier during AI Tailoring",
+    async ({ targetTier, expectedLength }) => {
+      const created = await workbench.services.loadSeedExample("quick-change");
+      const initialRows = workbench.db
+        .prepare("SELECT COUNT(*) AS count FROM revision_artifacts")
+        .get() as { count: number };
+      expect(Number(initialRows.count)).toBe(8);
+
+      let tierChanged = false;
+      aiServer.setHandler(async (request) => {
+        if (!tierChanged) {
+          tierChanged = true;
+          const overridden = await workbench.services.changeTier(created.id, {
+            tier: targetTier,
+            justification: "Scope expanded while AI Tailoring was in flight.",
+          });
+          expect(overridden.effectiveTier).toBe(targetTier);
+        }
+        return successResponse(request);
+      });
+
+      const regenerated = await workbench.services.regenerate(created.id, {
+        aiTailoring: true,
+      });
+
+      const expectedKeys =
+        targetTier === "standard-change"
+          ? STANDARD_PACK_KEYS
+          : [...STANDARD_PACK_KEYS, "stakeholder-capability-map", "context-map", "target-architecture", "transition-plan", "business-case", "phased-roadmap", "governance-operability-security", "outcome-review-plan"];
+      expect(tierChanged).toBe(true);
+      expect(regenerated).toMatchObject({
+        id: created.id,
+        tierRecommendation: "quick-change",
+        effectiveTier: targetTier,
+        tierOverride: {
+          tier: targetTier,
+          justification: "Scope expanded while AI Tailoring was in flight.",
+        },
+        latestRevisionNumber: 2,
+        packTierMismatch: false,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      });
+      expect(regenerated.latestRevision).toMatchObject({
+        number: 2,
+        source: "regenerated",
+        packTier: targetTier,
+        createdAt: "2026-01-01T00:00:02.000Z",
+        aiTailoring: {
+          requested: true,
+          outcome: "applied",
+          model: TEST_MODEL,
+          tailoredKeys: expectedKeys,
+          fallenBackKeys: [],
+        },
+      });
+      expectCatalogPack(regenerated.latestRevision, expectedKeys);
+      expect(regenerated.latestRevision.artifacts).toHaveLength(expectedLength);
+
+      // The precomputed pack for the old Tier was never persisted, and no
+      // duplicate Revision or Audit Trail event was written.
+      expect(regenerated.revisions.map((entry) => entry.number)).toEqual([2, 1]);
+      expect(regenerated.revisions.map((entry) => entry.packTier)).toEqual([
+        targetTier,
+        "quick-change",
+      ]);
+      expect(regenerated.auditTrail.map((event) => event.type)).toEqual([
+        "task_created",
+        "pack_generated",
+        "tier_overridden",
+        "pack_generated",
+      ]);
+      expect(regenerated.auditTrail.at(-1)?.details).toMatchObject({
+        revisionNumber: 2,
+        packTier: targetTier,
+        source: "regenerated",
+        aiOutcome: "applied",
+      });
+      await expect(workbench.services.getRevision(created.id, 1)).resolves.toEqual(
+        created.latestRevision,
+      );
+      const storedRevisions = workbench.db
+        .prepare("SELECT id, number, pack_tier FROM revisions ORDER BY number ASC")
+        .all() as Array<{ id: string; number: number; pack_tier: string }>;
+      expect(
+        storedRevisions.map((row) => ({
+          id: row.id,
+          number: Number(row.number),
+          packTier: row.pack_tier,
+        })),
+      ).toEqual([
+        { id: "ai-2", number: 1, packTier: "quick-change" },
+        { id: "ai-3", number: 2, packTier: targetTier },
+      ]);
+      const storedArtifacts = workbench.db
+        .prepare(
+          "SELECT r.number AS number, COUNT(ra.artifact_key) AS count FROM revisions r JOIN revision_artifacts ra ON ra.revision_id = r.id GROUP BY r.number ORDER BY r.number ASC",
+        )
+        .all() as Array<{ number: number; count: number }>;
+      expect(
+        storedArtifacts.map((row) => ({ number: Number(row.number), count: Number(row.count) })),
+      ).toEqual([
+        { number: 1, count: 8 },
+        { number: 2, count: expectedLength },
+      ]);
+    },
+  );
 });
 
 describe("AI Tailoring metadata lifecycle with real Regeneration metadata", () => {
