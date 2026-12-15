@@ -1,4 +1,5 @@
 import { buildDeterministicPack, createArtifactContext } from "@/domain/artifacts/pack";
+import type { ArtifactContext } from "@/domain/artifacts/types";
 import {
   getSeedExample,
   listSeedExampleSummaries,
@@ -13,6 +14,8 @@ import {
 import {
   copyAiTailoringMetadata,
   notRequestedAiTailoring,
+  type AiTailoringMetadata,
+  type ArtifactSnapshot,
   type Intake,
   type RevisionDetail,
   type TaskDetail,
@@ -115,13 +118,36 @@ export function createWorkbenchServices(
   }
 
   /**
-   * Atomically persists a new Task, its deterministic Revision 1, and the
-   * task_created + pack_generated Audit Trail events. Must be called only after
-   * all validation and availability guards have passed.
+   * Builds the complete Deterministic Pack for an Intake and optional Tier
+   * Override outside any SQLite transaction. The Artifacts feed both
+   * deterministic Generation and AI Tailoring, so scoring, effective Tier, and
+   * catalog membership are decided before any provider call.
+   */
+  function buildInitialDeterministicPack(
+    intake: Intake,
+    overrideInput: TierOverrideInput | null,
+  ): { ctx: ArtifactContext; artifacts: ArtifactSnapshot[] } {
+    // decidedAt is assigned when the Task is persisted; template rendering and
+    // the AI Tailoring prompt never read it.
+    const tierOverride: TierOverride | null = overrideInput
+      ? { tier: overrideInput.tier, justification: overrideInput.justification, decidedAt: "" }
+      : null;
+    const ctx = createArtifactContext(intake, tierOverride);
+    return { ctx, artifacts: buildDeterministicPack(ctx) };
+  }
+
+  /**
+   * Atomically persists a new Task, its Revision 1, and the task_created +
+   * pack_generated Audit Trail events. Must be called only after all
+   * validation, availability guards, Deterministic Pack building, and AI
+   * Tailoring have completed: no await may occur inside the transaction.
    */
   function persistInitialGeneration(
     intake: Intake,
     overrideInput: TierOverrideInput | null,
+    ctx: ArtifactContext,
+    artifacts: readonly ArtifactSnapshot[],
+    aiTailoring: AiTailoringMetadata,
   ): string {
     const timestamp = clock.now();
     const taskId = ids.next();
@@ -130,8 +156,6 @@ export function createWorkbenchServices(
     const tierOverride: TierOverride | null = overrideInput
       ? { tier: overrideInput.tier, justification: overrideInput.justification, decidedAt: timestamp }
       : null;
-    const ctx = createArtifactContext(intake, tierOverride);
-    const artifacts = buildDeterministicPack(ctx);
 
     const task: TaskRecord = {
       id: taskId,
@@ -151,7 +175,7 @@ export function createWorkbenchServices(
       baseRevisionNumber: null,
       packTier: ctx.effectiveTier,
       createdAt: timestamp,
-      aiTailoring: notRequestedAiTailoring(),
+      aiTailoring,
     };
 
     repository.runInTransaction(() => {
@@ -209,21 +233,59 @@ export function createWorkbenchServices(
       factorScores: { ...example.intake.factorScores },
     };
 
-    const taskId = persistInitialGeneration(intake, null);
+    const { ctx, artifacts } = buildInitialDeterministicPack(intake, null);
+    const taskId = persistInitialGeneration(
+      intake,
+      null,
+      ctx,
+      artifacts,
+      notRequestedAiTailoring(),
+    );
     return getTaskDetail(taskId);
   }
 
+  /**
+   * Creates a Task from a validated Intake. When AI Tailoring is requested and
+   * available, the complete Deterministic Pack is built first and each Artifact
+   * is tailored sequentially with the AI Provider outside any SQLite
+   * transaction. Provider failures and Structure Validation failures fall back
+   * per Artifact, so the Task is always created with a complete pack.
+   * Requesting AI Tailoring while unavailable is rejected with 409 before any
+   * clock tick, ID allocation, provider call, or database write.
+   */
   async function createTask(input: unknown): Promise<TaskDetail> {
     const parsed = parseCreateTaskInput(input);
-    // AI Tailoring on initial Task creation is wired in a later slice; this
-    // slice adds AI Tailoring to Regeneration only. Validation runs first so an
-    // invalid request is always a 400; a valid request for AI Tailoring on
-    // creation is rejected with 409 before any Task, Revision, or Audit row is
-    // written.
-    if (parsed.aiTailoring) {
+    // The guard runs after body validation, before any clock, ID, database
+    // write, or AI Provider call.
+    if (parsed.aiTailoring && !aiAvailable) {
       throw aiUnavailableError();
     }
-    const taskId = persistInitialGeneration(parsed.intake, parsed.override);
+
+    const { ctx, artifacts: deterministicPack } = buildInitialDeterministicPack(
+      parsed.intake,
+      parsed.override,
+    );
+
+    let artifacts = deterministicPack;
+    let aiTailoring = notRequestedAiTailoring();
+    if (parsed.aiTailoring && aiConfig !== null && aiClient !== null) {
+      const tailored = await tailorPack({
+        pack: deterministicPack,
+        ctx,
+        client: aiClient,
+        model: aiConfig.model,
+      });
+      artifacts = tailored.artifacts;
+      aiTailoring = tailored.aiTailoring;
+    }
+
+    const taskId = persistInitialGeneration(
+      parsed.intake,
+      parsed.override,
+      ctx,
+      artifacts,
+      aiTailoring,
+    );
     return getTaskDetail(taskId);
   }
 

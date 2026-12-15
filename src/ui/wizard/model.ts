@@ -13,6 +13,11 @@ export type FieldErrors = Record<string, string>;
 
 export type RatingMap = Partial<Record<FactorKey, number>>;
 
+/** Request-time AI availability and model, as shown on Review & generate. */
+export type WizardAiStatus =
+  | { status: "loading" }
+  | { status: "ready"; available: boolean; model: string | null };
+
 export interface WizardDraft {
   title: string;
   rawRequest: string;
@@ -46,6 +51,7 @@ export interface CreateTaskPayload {
   constraints: string | null;
   factorScores: FactorScores;
   override?: { tier: Tier; justification: string };
+  aiTailoring?: true;
 }
 
 export const REQUEST_INLINE_FIELDS = new Set([
@@ -144,7 +150,14 @@ export function validateAllSteps(draft: WizardDraft): FieldErrors {
   };
 }
 
-export function buildCreateTaskPayload(draft: WizardDraft): CreateTaskPayload {
+export interface BuildCreateTaskPayloadOptions {
+  aiTailoring?: boolean;
+}
+
+export function buildCreateTaskPayload(
+  draft: WizardDraft,
+  options: BuildCreateTaskPayloadOptions = {},
+): CreateTaskPayload {
   const factorScores = {} as FactorScores;
   for (const key of FACTOR_KEYS) {
     const rating = draft.ratings[key];
@@ -174,6 +187,9 @@ export function buildCreateTaskPayload(draft: WizardDraft): CreateTaskPayload {
   const sizing = computeSizing(draft);
   if (sizing.override) {
     payload.override = sizing.override;
+  }
+  if (options.aiTailoring === true) {
+    payload.aiTailoring = true;
   }
   return payload;
 }
