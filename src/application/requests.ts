@@ -251,6 +251,52 @@ export function parseArtifactEditInput(input: unknown): ArtifactEditInput {
   return { markdown: rawMarkdown };
 }
 
+export interface RegenerateInput {
+  aiTailoring: boolean;
+}
+
+const REGENERATE_KEYS = new Set(["aiTailoring"]);
+
+/**
+ * Strictly validates the transport shape of a Regeneration request. The body
+ * is optional and `aiTailoring` defaults to false; only `aiTailoring` is
+ * accepted, and null is treated as absent like other optional request fields.
+ */
+export function parseRegenerateInput(input: unknown): RegenerateInput {
+  if (!isPlainObject(input)) {
+    throw validationError("The request body must be a JSON object.", {
+      body: "Provide a JSON object with an optional aiTailoring boolean.",
+    });
+  }
+
+  const fields = Object.create(null) as Record<string, string>;
+
+  for (const key of Object.keys(input)) {
+    if (!REGENERATE_KEYS.has(key)) {
+      fields[key] = "Unknown field.";
+    }
+  }
+
+  let aiTailoring = false;
+  const rawAiTailoring = input.aiTailoring;
+  if (rawAiTailoring !== undefined && rawAiTailoring !== null) {
+    if (typeof rawAiTailoring !== "boolean") {
+      fields.aiTailoring = "AI Tailoring must be a boolean.";
+    } else {
+      aiTailoring = rawAiTailoring;
+    }
+  }
+
+  if (Object.keys(fields).length > 0) {
+    throw validationError(
+      "The Regeneration request contains invalid or missing fields.",
+      fields,
+    );
+  }
+
+  return { aiTailoring };
+}
+
 const CANONICAL_REVISION_NUMBER = /^[1-9]\d*$/;
 
 /**
