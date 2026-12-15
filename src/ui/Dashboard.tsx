@@ -110,7 +110,7 @@ function EmptyState() {
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
         <span aria-hidden="true" className="h-px w-10 bg-rule-strong" />
-        <span>Use “New Task” to capture an incoming request, or “Load example” to begin</span>
+        <span>Use “New Task” to capture a Task Intake, or “Load example” to begin</span>
       </div>
     </div>
   );

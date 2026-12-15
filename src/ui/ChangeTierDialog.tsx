@@ -10,12 +10,8 @@ import { Callout } from "./Callout";
 import { Dialog } from "./Dialog";
 import { Field, controlClasses } from "./Field";
 import { useNotice } from "./NoticeProvider";
+import { validateChangeTier, type ChangeTierFieldErrors } from "./tierChange";
 import { OverrideBadge, TierBadge } from "./TierBadge";
-
-interface ChangeTierFieldErrors {
-  tier?: string;
-  justification?: string;
-}
 
 function describeSaveOutcome(previous: TaskDetail, updated: TaskDetail): string {
   const effective = tierLabel(updated.effectiveTier);
@@ -74,14 +70,14 @@ export function ChangeTierDialog({
   }
 
   function validate(): ChangeTierFieldErrors {
-    const errors: ChangeTierFieldErrors = {};
-    if (!isTier(tier)) {
-      errors.tier = "Select a valid Tier.";
-    }
-    if (tier !== recommendation && justification.trim().length === 0) {
-      errors.justification = "Enter a justification for the Tier Override.";
-    }
-    return errors;
+    return validateChangeTier(
+      {
+        effectiveTier: detail.effectiveTier,
+        tierRecommendation: recommendation,
+        tierOverride: detail.tierOverride,
+      },
+      { tier, justification },
+    );
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

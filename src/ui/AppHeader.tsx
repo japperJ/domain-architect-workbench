@@ -2,42 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 
-import { apiFetch } from "./api";
+import { useAiStatus } from "./aiStatus";
 import { useNavigationGuard } from "./navigationGuard";
 import { ThemeToggle } from "./ThemeToggle";
 
-interface AiStatusResponse {
-  available: boolean;
-  model: string | null;
-}
-
-type AiStatusState =
-  | { status: "loading" }
-  | { status: "ready"; available: boolean; model: string | null }
-  | { status: "error" };
-
 function AiStatusPill() {
-  const [ai, setAi] = useState<AiStatusState>({ status: "loading" });
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch<AiStatusResponse>("/api/ai/status")
-      .then((response) => {
-        if (!cancelled) {
-          setAi({ status: "ready", available: response.available, model: response.model });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAi({ status: "error" });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const ai = useAiStatus();
 
   if (ai.status === "loading") {
     return (

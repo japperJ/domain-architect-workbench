@@ -84,11 +84,11 @@ export function RequestStep({
           tabIndex={-1}
           className="mt-1 font-serif text-2xl font-semibold tracking-tight text-ink focus:outline-none"
         >
-          Request
+          Intake
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
-          Capture the incoming request. Only Title and Raw Request are required; the other fields
-          add context to the generated Artifacts and can be left for later confirmation.
+          Capture the Task Intake. Only Title and Raw Request are required; the other fields add
+          context to the generated Artifacts and can be left for later confirmation.
         </p>
       </div>
 

@@ -1,24 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { tierLabel } from "@/domain/tier";
 import type { TaskDetail } from "@/domain/types";
+import { useAiStatus } from "./aiStatus";
 import { ApiClientError, apiFetch } from "./api";
 import { Button } from "./Button";
 import { Callout } from "./Callout";
 import { Dialog } from "./Dialog";
 import { revisionSourceLabel } from "./format";
 import { OverrideBadge, TierBadge } from "./TierBadge";
-
-interface AiStatusResponse {
-  available: boolean;
-  model: string | null;
-}
-
-type AiStatusState =
-  | { status: "loading" }
-  | { status: "ready"; available: boolean; model: string | null };
 
 /** Maps a failed Regeneration response to an inline message. */
 export function mapRegenerateError(error: unknown, nextRevisionNumber: number): string {
@@ -47,32 +39,9 @@ export function RegenerateDialog({
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aiStatus, setAiStatus] = useState<AiStatusState>({ status: "loading" });
+  const aiStatus = useAiStatus();
   const [aiTailoring, setAiTailoring] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch<AiStatusResponse>("/api/ai/status")
-      .then((response) => {
-        if (!cancelled) {
-          setAiStatus({
-            status: "ready",
-            available: response.available === true && typeof response.model === "string",
-            model: typeof response.model === "string" ? response.model : null,
-          });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          // If status cannot be read, behave as unavailable: no toggle is shown.
-          setAiStatus({ status: "ready", available: false, model: null });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const latestRevision = detail.latestRevision;
   const nextRevisionNumber = detail.latestRevisionNumber + 1;

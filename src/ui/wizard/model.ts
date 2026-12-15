@@ -1,11 +1,13 @@
 import {
   FACTOR_KEYS,
   SCORING_FACTORS,
-  tierFromTotal,
+  scoreIntake,
+  validateFactorScores,
   type FactorKey,
   type FactorScores,
 } from "@/domain/scoring";
-import { isTier, type Tier } from "@/domain/tier";
+import { validateTierOverride, type Tier } from "@/domain/tier";
+import type { AiStatusState } from "../aiStatus";
 
 export type WizardStep = 1 | 2 | 3;
 
@@ -13,10 +15,8 @@ export type FieldErrors = Record<string, string>;
 
 export type RatingMap = Partial<Record<FactorKey, number>>;
 
-/** Request-time AI availability and model, as shown on Review & generate. */
-export type WizardAiStatus =
-  | { status: "loading" }
-  | { status: "ready"; available: boolean; model: string | null };
+/** AI availability and model shown on Review & generate. */
+export type WizardAiStatus = AiStatusState;
 
 export interface WizardDraft {
   title: string;
@@ -86,15 +86,19 @@ export function factorErrorKey(key: FactorKey): string {
 
 export function computeSizing(draft: WizardDraft): SizingSnapshot {
   const ratedCount = FACTOR_KEYS.filter((key) => draft.ratings[key] !== undefined).length;
-  const totalScore = FACTOR_KEYS.reduce((sum, key) => sum + (draft.ratings[key] ?? 0), 0);
-  const tierRecommendation = tierFromTotal(totalScore);
-  const justification = draft.overrideJustification.trim();
-  const overrideTier = draft.overrideTier;
-  const overrideIsValid =
-    draft.overrideEnabled &&
-    isTier(overrideTier) &&
-    overrideTier !== tierRecommendation &&
-    justification.length > 0;
+  const ratedScores = {} as FactorScores;
+  for (const key of FACTOR_KEYS) {
+    ratedScores[key] = draft.ratings[key] ?? 0;
+  }
+  const { totalScore, tierRecommendation } = scoreIntake(ratedScores);
+  const overrideValidation = draft.overrideEnabled
+    ? validateTierOverride(
+        { tier: draft.overrideTier, justification: draft.overrideJustification },
+        tierRecommendation,
+      )
+    : null;
+  const override = overrideValidation?.ok ? overrideValidation.override : null;
+  const effectiveTier = override ? override.tier : tierRecommendation;
 
   return {
     ratedCount,
@@ -102,8 +106,8 @@ export function computeSizing(draft: WizardDraft): SizingSnapshot {
     totalScore,
     tierRecommendation,
     overrideRequested: draft.overrideEnabled,
-    override: overrideIsValid ? { tier: overrideTier, justification } : null,
-    effectiveTier: overrideIsValid ? overrideTier : tierRecommendation,
+    override,
+    effectiveTier,
   };
 }
 
@@ -120,23 +124,23 @@ export function validateRequestStep(draft: WizardDraft): FieldErrors {
 
 export function validateRightSizeStep(draft: WizardDraft): FieldErrors {
   const errors: FieldErrors = {};
-  for (const factor of SCORING_FACTORS) {
-    const rating = draft.ratings[factor.key];
-    if (rating === undefined || !Number.isInteger(rating) || rating < 0 || rating > 3) {
-      errors[factorErrorKey(factor.key)] = `Select a rating from 0 to 3 for ${factor.label}.`;
+  const scoreValidation = validateFactorScores(draft.ratings);
+  if (!scoreValidation.ok) {
+    for (const [key, message] of Object.entries(scoreValidation.fields)) {
+      errors[key] = message;
     }
   }
 
   if (draft.overrideEnabled) {
     const recommendation = computeSizing(draft).tierRecommendation;
-    if (!isTier(draft.overrideTier)) {
-      errors["override.tier"] = "Select a Tier for the Tier Override.";
-    } else if (draft.overrideTier === recommendation) {
-      errors["override.tier"] =
-        "A Tier Override must select a Tier different from the Tier Recommendation.";
-    }
-    if (draft.overrideJustification.trim().length === 0) {
-      errors["override.justification"] = "Enter a justification for the Tier Override.";
+    const overrideValidation = validateTierOverride(
+      { tier: draft.overrideTier, justification: draft.overrideJustification },
+      recommendation,
+    );
+    if (!overrideValidation.ok) {
+      for (const [key, message] of Object.entries(overrideValidation.fields)) {
+        errors[`override.${key}`] = message;
+      }
     }
   }
 

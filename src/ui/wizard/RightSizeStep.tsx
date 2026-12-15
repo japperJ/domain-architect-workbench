@@ -390,7 +390,7 @@ export function RightSizeStep({
 
       <div className="order-3 flex flex-col-reverse gap-3 border-t border-rule pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
         <Button variant="ghost" onClick={onBack} className="self-start sm:self-auto">
-          Back to Request
+          Back to Intake
         </Button>
         <Button type="submit" variant="primary" className="w-full sm:w-auto">
           Continue to Review
