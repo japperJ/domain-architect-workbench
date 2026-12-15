@@ -4,14 +4,16 @@ import {
   listSeedExampleSummaries,
   type SeedExampleSummary,
 } from "@/domain/examples";
-import { notFoundError } from "./errors";
-import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from "./ports";
+import type { TierOverride, TierOverrideInput } from "@/domain/tier";
 import {
   notRequestedAiTailoring,
   type Intake,
   type TaskDetail,
   type TaskSummary,
 } from "@/domain/types";
+import { aiUnavailableError, notFoundError } from "./errors";
+import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from "./ports";
+import { parseCreateTaskInput } from "./requests";
 
 export interface WorkbenchServiceDependencies {
   repository: TaskRepository;
@@ -22,6 +24,7 @@ export interface WorkbenchServiceDependencies {
 export interface WorkbenchServices {
   listExamples(): Promise<SeedExampleSummary[]>;
   loadSeedExample(key: string): Promise<TaskDetail>;
+  createTask(input: unknown): Promise<TaskDetail>;
   listTasks(): Promise<TaskSummary[]>;
   getTaskDetail(taskId: string): Promise<TaskDetail>;
 }
@@ -35,8 +38,8 @@ const uuidSource: IdSource = {
 };
 
 /**
- * Application services for the walking skeleton. Later slices extend this
- * object with creation, tier changes, Regeneration, editing, Restore, and export.
+ * Application services for the workbench: Task Intake, initial deterministic
+ * Generation, Tier changes, Revisions, and queries.
  */
 export function createWorkbenchServices(
   dependencies: WorkbenchServiceDependencies,
@@ -64,39 +67,31 @@ export function createWorkbenchServices(
     };
   }
 
-  async function listExamples(): Promise<SeedExampleSummary[]> {
-    return listSeedExampleSummaries();
-  }
-
-  async function loadSeedExample(key: string): Promise<TaskDetail> {
-    const example = getSeedExample(key);
-    if (!example) {
-      throw notFoundError(`Seed Example "${key}" was not found.`);
-    }
-
-    const intake: Intake = {
-      title: example.intake.title,
-      rawRequest: example.intake.rawRequest,
-      desiredOutcome: example.intake.desiredOutcome,
-      requester: example.intake.requester,
-      affectedSystems: [...example.intake.affectedSystems],
-      constraints: example.intake.constraints,
-      factorScores: { ...example.intake.factorScores },
-    };
-    const tierOverride = null;
-    const ctx = createArtifactContext(intake, tierOverride);
-    const artifacts = buildDeterministicPack(ctx);
-
+  /**
+   * Atomically persists a new Task, its deterministic Revision 1, and the
+   * task_created + pack_generated Audit Trail events. Must be called only after
+   * all validation and availability guards have passed.
+   */
+  function persistInitialGeneration(
+    intake: Intake,
+    overrideInput: TierOverrideInput | null,
+  ): string {
     const timestamp = clock.now();
     const taskId = ids.next();
     const revisionId = ids.next();
+
+    const tierOverride: TierOverride | null = overrideInput
+      ? { tier: overrideInput.tier, justification: overrideInput.justification, decidedAt: timestamp }
+      : null;
+    const ctx = createArtifactContext(intake, tierOverride);
+    const artifacts = buildDeterministicPack(ctx);
 
     const task: TaskRecord = {
       id: taskId,
       ...intake,
       totalScore: ctx.totalScore,
       tierRecommendation: ctx.tierRecommendation,
-      tierOverride: null,
+      tierOverride,
       effectiveTier: ctx.effectiveTier,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -125,7 +120,9 @@ export function createWorkbenchServices(
           effectiveTier: ctx.effectiveTier,
           tierRecommendation: ctx.tierRecommendation,
           totalScore: ctx.totalScore,
-          override: null,
+          override: tierOverride
+            ? { tier: tierOverride.tier, justification: tierOverride.justification }
+            : null,
         },
       });
       repository.insertAuditEvent({
@@ -142,6 +139,42 @@ export function createWorkbenchServices(
       });
     });
 
+    return taskId;
+  }
+
+  async function listExamples(): Promise<SeedExampleSummary[]> {
+    return listSeedExampleSummaries();
+  }
+
+  async function loadSeedExample(key: string): Promise<TaskDetail> {
+    const example = getSeedExample(key);
+    if (!example) {
+      throw notFoundError(`Seed Example "${key}" was not found.`);
+    }
+
+    const intake: Intake = {
+      title: example.intake.title,
+      rawRequest: example.intake.rawRequest,
+      desiredOutcome: example.intake.desiredOutcome,
+      requester: example.intake.requester,
+      affectedSystems: [...example.intake.affectedSystems],
+      constraints: example.intake.constraints,
+      factorScores: { ...example.intake.factorScores },
+    };
+
+    const taskId = persistInitialGeneration(intake, null);
+    return getTaskDetail(taskId);
+  }
+
+  async function createTask(input: unknown): Promise<TaskDetail> {
+    const parsed = parseCreateTaskInput(input);
+    // An AI Provider is not wired in this slice. Validation runs first so an
+    // invalid request is always a 400; a valid request for AI Tailoring is
+    // rejected with 409 before any Task, Revision, or Audit Trail row is written.
+    if (parsed.aiTailoring) {
+      throw aiUnavailableError();
+    }
+    const taskId = persistInitialGeneration(parsed.intake, parsed.override);
     return getTaskDetail(taskId);
   }
 
@@ -152,6 +185,7 @@ export function createWorkbenchServices(
   return {
     listExamples,
     loadSeedExample,
+    createTask,
     listTasks,
     getTaskDetail: async (taskId: string) => getTaskDetail(taskId),
   };

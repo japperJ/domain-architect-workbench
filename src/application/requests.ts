@@ -1,0 +1,180 @@
+import { scoreIntake, validateFactorScores, type FactorScores } from "@/domain/scoring";
+import {
+  validateTierOverride,
+  type TierOverrideInput,
+} from "@/domain/tier";
+import type { Intake } from "@/domain/types";
+import { validationError } from "./errors";
+
+const ALLOWED_CREATE_KEYS = new Set([
+  "title",
+  "rawRequest",
+  "desiredOutcome",
+  "requester",
+  "affectedSystems",
+  "constraints",
+  "factorScores",
+  "override",
+  "aiTailoring",
+]);
+
+const OPTIONAL_TEXT_FIELDS = [
+  { key: "desiredOutcome", label: "Desired Outcome" },
+  { key: "requester", label: "Requester" },
+  { key: "constraints", label: "Known Constraints" },
+] as const;
+
+const OVERRIDE_KEYS = new Set(["tier", "justification"]);
+
+type OptionalTextKey = (typeof OPTIONAL_TEXT_FIELDS)[number]["key"];
+
+export interface CreateTaskInput {
+  intake: Intake;
+  override: TierOverrideInput | null;
+  aiTailoring: boolean;
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Strictly validates and normalizes a create-Task request body. All field
+ * failures are aggregated into one 400 VALIDATION_ERROR with per-field details.
+ */
+export function parseCreateTaskInput(input: unknown): CreateTaskInput {
+  if (!isPlainObject(input)) {
+    throw validationError("The request body must be a JSON object.", {
+      body: "Provide a JSON object describing the Task Intake.",
+    });
+  }
+
+  // Null-prototype map so an unknown field literally named "__proto__" is
+  // recorded like any other unknown key instead of touching Object.prototype.
+  const fields = Object.create(null) as Record<string, string>;
+
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_CREATE_KEYS.has(key)) {
+      fields[key] = "Unknown field.";
+    }
+  }
+
+  const title = readRequiredText(input.title, "title", "Title", fields);
+  const rawRequest = readRequiredText(input.rawRequest, "rawRequest", "Raw Request", fields);
+
+  const optionalTexts: Record<OptionalTextKey, string | null> = {
+    desiredOutcome: null,
+    requester: null,
+    constraints: null,
+  };
+  for (const field of OPTIONAL_TEXT_FIELDS) {
+    const value = input[field.key];
+    if (value === undefined || value === null) {
+      continue;
+    }
+    if (typeof value !== "string") {
+      fields[field.key] = `${field.label} must be a string.`;
+      continue;
+    }
+    const trimmed = value.trim();
+    optionalTexts[field.key] = trimmed.length > 0 ? trimmed : null;
+  }
+
+  let affectedSystems: string[] = [];
+  const rawAffectedSystems = input.affectedSystems;
+  if (rawAffectedSystems !== undefined && rawAffectedSystems !== null) {
+    if (!Array.isArray(rawAffectedSystems)) {
+      fields.affectedSystems = "Affected Systems & Teams must be a list of strings.";
+    } else if (rawAffectedSystems.some((item) => typeof item !== "string")) {
+      fields.affectedSystems = "Each entry in Affected Systems & Teams must be a string.";
+    } else {
+      affectedSystems = rawAffectedSystems
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+    }
+  }
+
+  const scoreValidation = validateFactorScores(input.factorScores);
+  let scores: FactorScores | null = null;
+  if (scoreValidation.ok) {
+    scores = scoreValidation.scores;
+  } else {
+    Object.assign(fields, scoreValidation.fields);
+  }
+
+  let override: TierOverrideInput | null = null;
+  const rawOverride = input.override;
+  if (rawOverride !== undefined && rawOverride !== null) {
+    if (!isPlainObject(rawOverride)) {
+      fields.override = "Provide a Tier Override with a Tier and a justification.";
+    } else {
+      for (const key of Object.keys(rawOverride)) {
+        if (!OVERRIDE_KEYS.has(key)) {
+          fields[`override.${key}`] = "Unknown field.";
+        }
+      }
+      if (scores !== null) {
+        const overrideValidation = validateTierOverride(
+          rawOverride,
+          scoreIntake(scores).tierRecommendation,
+        );
+        if (overrideValidation.ok) {
+          override = overrideValidation.override;
+        } else {
+          for (const [key, message] of Object.entries(overrideValidation.fields)) {
+            fields[`override.${key}`] = message;
+          }
+        }
+      }
+    }
+  }
+
+  let aiTailoring = false;
+  const rawAiTailoring = input.aiTailoring;
+  if (rawAiTailoring !== undefined && rawAiTailoring !== null) {
+    if (typeof rawAiTailoring !== "boolean") {
+      fields.aiTailoring = "AI Tailoring must be a boolean.";
+    } else {
+      aiTailoring = rawAiTailoring;
+    }
+  }
+
+  if (Object.keys(fields).length > 0 || scores === null) {
+    throw validationError("The Task request contains invalid or missing fields.", fields);
+  }
+
+  return {
+    intake: {
+      title,
+      rawRequest,
+      desiredOutcome: optionalTexts.desiredOutcome,
+      requester: optionalTexts.requester,
+      affectedSystems,
+      constraints: optionalTexts.constraints,
+      factorScores: scores,
+    },
+    override,
+    aiTailoring,
+  };
+}
+
+function readRequiredText(
+  value: unknown,
+  key: string,
+  label: string,
+  fields: Record<string, string>,
+): string {
+  if (value === undefined || value === null) {
+    fields[key] = `${label} is required.`;
+    return "";
+  }
+  if (typeof value !== "string") {
+    fields[key] = `${label} must be a string.`;
+    return "";
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    fields[key] = `${label} is required.`;
+  }
+  return trimmed;
+}
