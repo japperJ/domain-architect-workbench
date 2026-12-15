@@ -220,6 +220,41 @@ describe("compareRevisions", () => {
     expect(comparison.unchanged).toHaveLength(1);
   });
 
+  it("bounds work and memory when comparing very large documents", () => {
+    const baseLines = Array.from({ length: 20_000 }, (_, index) => `line ${index + 1}`);
+    const targetLines = [...baseLines];
+    targetLines[10_000] = "line 10001 changed";
+    const singleEdit = compareRevisions(
+      revision(1, [artifact("brief", baseLines.join("\n"))]),
+      revision(2, [artifact("brief", targetLines.join("\n"))]),
+    ).differences[0]!;
+    expect(singleEdit.markdownChanged).toBe(true);
+    expect(singleEdit.additions).toBe(1);
+    expect(singleEdit.deletions).toBe(1);
+    expect(linesOf(singleEdit)).toEqual([
+      " line 9998",
+      " line 9999",
+      " line 10000",
+      "-line 10001",
+      "+line 10001 changed",
+      " line 10002",
+      " line 10003",
+      " line 10004",
+    ]);
+
+    const replacedBefore = Array.from({ length: 3_000 }, (_, index) => `old ${index}`).join("\n");
+    const replacedAfter = Array.from({ length: 3_000 }, (_, index) => `new ${index}`).join("\n");
+    const replaced = compareRevisions(
+      revision(1, [artifact("brief", replacedBefore)]),
+      revision(2, [artifact("brief", replacedAfter)]),
+    ).differences[0]!;
+    expect(replaced.additions).toBe(3_000);
+    expect(replaced.deletions).toBe(3_000);
+    expect(replaced.lines).toHaveLength(6_000);
+    expect(replaced.lines[0]).toEqual({ kind: "removed", text: "old 0" });
+    expect(replaced.lines[3_000]).toEqual({ kind: "added", text: "new 0" });
+  });
+
   it("compares Markdown exactly without trimming spaces or ignoring trailing newlines", () => {
     const comparison = compareRevisions(
       revision(1, [artifact("brief", "# Title\nBody")]),

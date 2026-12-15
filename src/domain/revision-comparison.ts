@@ -97,12 +97,39 @@ function countLines(lines: readonly ComparisonLine[], kind: "added" | "removed")
   return count;
 }
 
-/**
- * Computes a deterministic line-level diff with a longest-common-subsequence
- * table. On mismatches, deletions are emitted before additions so a replaced
- * line reads as its removed form followed by its added form.
- */
-function lineDiff(before: readonly string[], after: readonly string[]): NonOmittedLine[] {
+// Bounds the longest-common-subsequence table to ~16 MB (4 bytes per cell),
+// so comparing very large, heavily changed documents cannot exhaust the tab.
+const MAX_LCS_CELLS = 4_000_000;
+
+function pushReplaced(
+  lines: NonOmittedLine[],
+  before: readonly string[],
+  after: readonly string[],
+): void {
+  // Bounded-memory fallback: represent the whole changed region as deletions
+  // followed by additions rather than allocating an unbounded LCS table.
+  for (const text of before) {
+    lines.push({ kind: "removed", text });
+  }
+  for (const text of after) {
+    lines.push({ kind: "added", text });
+  }
+}
+
+function lineDiffMiddle(
+  before: readonly string[],
+  after: readonly string[],
+): NonOmittedLine[] {
+  const lines: NonOmittedLine[] = [];
+  if (before.length === 0 || after.length === 0) {
+    pushReplaced(lines, before, after);
+    return lines;
+  }
+  if (before.length * after.length > MAX_LCS_CELLS) {
+    pushReplaced(lines, before, after);
+    return lines;
+  }
+
   const rows = before.length;
   const columns = after.length;
   const lcs: Uint32Array[] = Array.from(
@@ -119,7 +146,6 @@ function lineDiff(before: readonly string[], after: readonly string[]): NonOmitt
     }
   }
 
-  const lines: NonOmittedLine[] = [];
   let row = 0;
   let column = 0;
   while (row < rows && column < columns) {
@@ -144,6 +170,41 @@ function lineDiff(before: readonly string[], after: readonly string[]): NonOmitt
     column += 1;
   }
   return lines;
+}
+
+/**
+ * Computes a deterministic line-level diff with a longest-common-subsequence
+ * table. Common prefixes and suffixes are trimmed first, and oversized middle
+ * regions fall back to bounded-memory deletions followed by additions. On
+ * mismatches, deletions are emitted before additions so a replaced line reads
+ * as its removed form followed by its added form.
+ */
+function lineDiff(before: readonly string[], after: readonly string[]): NonOmittedLine[] {
+  let prefix = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (prefix < shortest && before[prefix] === after[prefix]) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < before.length - prefix &&
+    suffix < after.length - prefix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  const prefixLines = before.slice(0, prefix).map(
+    (text): NonOmittedLine => ({ kind: "context", text }),
+  );
+  const suffixLines = before
+    .slice(before.length - suffix)
+    .map((text): NonOmittedLine => ({ kind: "context", text }));
+  const middle = lineDiffMiddle(
+    before.slice(prefix, before.length - suffix),
+    after.slice(prefix, after.length - suffix),
+  );
+  return [...prefixLines, ...middle, ...suffixLines];
 }
 
 /**
