@@ -14,16 +14,22 @@ const TONE_CLASSES: Record<CalloutTone, string> = {
 export function Callout({
   tone = "info",
   role,
+  ariaLabel,
   className,
   children,
 }: {
   tone?: CalloutTone;
   role?: "alert" | "status";
+  ariaLabel?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <div role={role} className={cn("rounded-md border px-4 py-3 text-sm leading-relaxed", TONE_CLASSES[tone], className)}>
+    <div
+      role={role}
+      aria-label={ariaLabel}
+      className={cn("rounded-md border px-4 py-3 text-sm leading-relaxed", TONE_CLASSES[tone], className)}
+    >
       {children}
     </div>
   );

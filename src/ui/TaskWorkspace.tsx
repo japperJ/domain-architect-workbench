@@ -13,11 +13,22 @@ import {
 import { ApiClientError, apiFetch } from "./api";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { Button, buttonClasses } from "./Button";
+import { Callout } from "./Callout";
+import { ChangeTierDialog } from "./ChangeTierDialog";
 import { Dialog } from "./Dialog";
 import { revisionSourceLabel } from "./format";
 import { ErrorState, LoadingState } from "./states";
+import { Tabs } from "./Tabs";
+import { TaskOverview } from "./TaskOverview";
 import { OverrideBadge, TierBadge } from "./TierBadge";
 import { cn } from "./cn";
+
+type WorkspaceView = "overview" | "output-pack";
+
+const WORKSPACE_TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "output-pack", label: "Output Pack" },
+] as const satisfies readonly { id: WorkspaceView; label: string }[];
 
 type WorkspaceState =
   | { status: "loading" }
@@ -116,6 +127,8 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const [view, setView] = useState<WorkspaceView>("output-pack");
+  const [changeTierOpen, setChangeTierOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,6 +176,10 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   function retryLoad() {
     setState({ status: "loading" });
     setRefreshKey((current) => current + 1);
+  }
+
+  function handleTierUpdated(updated: TaskDetail) {
+    setState({ status: "ready", detail: updated });
   }
 
   const selectedArtifact = useMemo(() => {
@@ -242,7 +259,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           <h1 className="mt-2 max-w-4xl font-serif text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">
             {detail.title}
           </h1>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Task status"
+            className="mt-4 flex flex-wrap items-center gap-2"
+          >
             <TierBadge tier={detail.effectiveTier} />
             {detail.tierOverride ? <OverrideBadge /> : null}
             <span className="inline-flex items-center rounded-full border border-rule bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-muted">
@@ -253,9 +274,45 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
             </span>
           </div>
         </div>
+
+        {detail.packTierMismatch ? (
+          <Callout tone="caution" role="status" ariaLabel="Output Pack Tier mismatch">
+            <p className="font-semibold">Output Pack Tier mismatch</p>
+            <p className="mt-1">
+              The current Output Pack (Revision {latestRevision.number}) was generated for{" "}
+              <strong className="font-semibold">{tierLabel(latestRevision.packTier)}</strong>, but
+              the effective Tier is{" "}
+              <strong className="font-semibold">{tierLabel(detail.effectiveTier)}</strong>. This
+              notice remains until a later Revision&apos;s pack Tier matches the effective Tier.
+              Viewing, editing, copying, and exporting the Output Pack remain available.
+            </p>
+          </Callout>
+        ) : null}
+
+        <Tabs<WorkspaceView>
+          items={WORKSPACE_TABS}
+          value={view}
+          onChange={setView}
+          ariaLabel="Task Workspace views"
+          idPrefix="workspace"
+        />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
+      {view === "overview" ? (
+        <div
+          role="tabpanel"
+          id="workspace-panel-overview"
+          aria-labelledby="workspace-tab-overview"
+        >
+          <TaskOverview detail={detail} onChangeTier={() => setChangeTierOpen(true)} />
+        </div>
+      ) : (
+      <div
+        role="tabpanel"
+        id="workspace-panel-output-pack"
+        aria-labelledby="workspace-tab-output-pack"
+        className="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]"
+      >
         <aside className="hidden lg:block">
           <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-lg border border-rule bg-surface p-4 shadow-[0_1px_0_var(--rule)]">
             <div className="mb-4 flex items-baseline justify-between gap-3 border-b border-rule pb-3">
@@ -338,6 +395,15 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           </section>
         </div>
       </div>
+      )}
+
+      {changeTierOpen ? (
+        <ChangeTierDialog
+          detail={detail}
+          onClose={() => setChangeTierOpen(false)}
+          onUpdated={handleTierUpdated}
+        />
+      ) : null}
 
       <Dialog
         open={navigatorOpen}

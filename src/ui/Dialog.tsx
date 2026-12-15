@@ -19,6 +19,7 @@ export function Dialog({
   open,
   onClose,
   titleId,
+  describedById,
   className,
   initialFocusRef,
   children,
@@ -26,6 +27,7 @@ export function Dialog({
   open: boolean;
   onClose: () => void;
   titleId: string;
+  describedById?: string;
   className?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
@@ -103,6 +105,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={describedById}
         tabIndex={-1}
         className={cn(
           "flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-xl border border-rule bg-surface shadow-2xl outline-none sm:rounded-xl",
