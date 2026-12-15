@@ -36,6 +36,7 @@ import { useNavigationGuard } from "./navigationGuard";
 import { useNotice } from "./NoticeProvider";
 import { RegenerateDialog } from "./RegenerateDialog";
 import { RestoreRevisionDialog } from "./RestoreRevisionDialog";
+import { RevisionComparisonPanel } from "./RevisionComparisonPanel";
 import { RevisionsPanel } from "./RevisionsPanel";
 import { ErrorState, LoadingState } from "./states";
 import { Tabs } from "./Tabs";
@@ -44,6 +45,7 @@ import { OverrideBadge, TierBadge } from "./TierBadge";
 import { ArtifactNavigator } from "./workspace/ArtifactNavigator";
 import { WORKSPACE_TABS, type WorkspaceView } from "./workspace/revisionState";
 import { usePostCommitFocus } from "./workspace/usePostCommitFocus";
+import { useRevisionComparison } from "./workspace/useRevisionComparison";
 import { useTaskWorkspaceController } from "./workspace/useTaskWorkspaceController";
 import { WorkspaceCallouts } from "./workspace/WorkspaceCallouts";
 
@@ -117,6 +119,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     loadRevisionForViewing: loadRevisionInController,
     backToCurrentRevision,
   } = controller;
+  const comparison = useRevisionComparison(
+    taskId,
+    state.status === "ready" ? state.detail : null,
+  );
+  const [focusCompareRevision, setFocusCompareRevision] = useState<number | null>(null);
   const [changeTierOpen, setChangeTierOpen] = useState(false);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [pendingDiscard, setPendingDiscard] = useState<PendingGuardedAction | null>(null);
@@ -324,6 +331,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     }, `switching to “${target.title}”`);
   }
 
+  function closeComparison() {
+    comparison.close();
+    setFocusCompareRevision(null);
+  }
+
   function changeView(nextView: WorkspaceView) {
     if (nextView === view) {
       return;
@@ -332,7 +344,16 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     confirmDiscard(() => {
       setView(nextView);
       clearCopyNotice();
+      if (nextView !== "revisions") {
+        closeComparison();
+      }
     }, `switching to the ${label} view`);
+  }
+
+  function backToRevisions() {
+    const returnRevision = comparison.openedFromRevision;
+    comparison.close();
+    setFocusCompareRevision(returnRevision);
   }
 
   async function loadRevisionForViewing(revision: RevisionSummary) {
@@ -419,6 +440,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   function handleRegenerated(updated: TaskDetail) {
     setRestoreTarget(null);
     setRegenerateOpen(false);
+    closeComparison();
     applyLatestRevision(
       updated,
       `Output Pack regenerated as Revision ${updated.latestRevisionNumber} for ${tierLabel(updated.effectiveTier)}.`,
@@ -427,6 +449,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
 
   function handleRestored(updated: TaskDetail, sourceRevisionNumber: number) {
     setRestoreTarget(null);
+    closeComparison();
     applyLatestRevision(
       updated,
       `Revision ${sourceRevisionNumber} restored as Revision ${updated.latestRevisionNumber}.`,
@@ -623,21 +646,41 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           id="workspace-panel-revisions"
           aria-labelledby="workspace-tab-revisions"
         >
-          <RevisionsPanel
-            detail={detail}
-            onView={viewRevision}
-            onRestore={requestRestore}
-            loadingRevisionNumber={loadingRevisionNumber}
-            error={revisionViewError}
-            onRetryView={(revisionNumber) => {
-              const revision = detail.revisions.find(
-                (entry) => entry.number === revisionNumber,
-              );
-              if (revision) {
-                void loadRevisionForViewing(revision);
-              }
-            }}
-          />
+          {comparison.pair ? (
+            <RevisionComparisonPanel
+              detail={detail}
+              pair={comparison.pair}
+              status={comparison.status === "idle" ? "loading" : comparison.status}
+              comparison={comparison.comparison}
+              baseRevision={comparison.baseRevision}
+              targetRevision={comparison.targetRevision}
+              error={comparison.error}
+              onBaseChange={comparison.setBase}
+              onTargetChange={comparison.setTarget}
+              onAllChanges={comparison.showAllChanges}
+              onBack={backToRevisions}
+              onRetry={comparison.retry}
+            />
+          ) : (
+            <RevisionsPanel
+              detail={detail}
+              onView={viewRevision}
+              onRestore={requestRestore}
+              onCompare={comparison.openForRevision}
+              loadingRevisionNumber={loadingRevisionNumber}
+              error={revisionViewError}
+              onRetryView={(revisionNumber) => {
+                const revision = detail.revisions.find(
+                  (entry) => entry.number === revisionNumber,
+                );
+                if (revision) {
+                  void loadRevisionForViewing(revision);
+                }
+              }}
+              focusCompareRevisionNumber={focusCompareRevision}
+              onFocusCompareHandled={() => setFocusCompareRevision(null)}
+            />
+          )}
         </div>
       ) : (
       <div
