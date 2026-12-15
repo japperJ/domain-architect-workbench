@@ -1,16 +1,20 @@
 import { isAbsolute, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { readAiConfig } from "@/ai/config";
+import { createOpenAiClient } from "@/ai/openai-client";
 import { createWorkbenchServices, type WorkbenchServices } from "@/application/services";
 import { openDatabase } from "@/persistence/sqlite/db";
 import { SqliteTaskRepository } from "@/persistence/sqlite/task-repository";
+
+export type ServerEnv = Record<string, string | undefined>;
 
 /**
  * Resolves the SQLite file location from optional DATABASE_PATH, defaulting to
  * ./data/workbench.sqlite relative to the working directory.
  */
 export function resolveDatabasePath(
-  env: Record<string, string | undefined> = process.env,
+  env: ServerEnv = process.env,
   cwd: string = process.cwd(),
 ): string {
   const configured = env.DATABASE_PATH?.trim();
@@ -41,9 +45,21 @@ export function getDatabase(databasePath: string = resolveDatabasePath()): Datab
   return db;
 }
 
-export function getServices(): WorkbenchServices {
-  const db = getDatabase();
-  return createWorkbenchServices({ repository: new SqliteTaskRepository(db) });
+/**
+ * Builds the request-scoped application services. AI configuration and the AI
+ * Provider client are composed fresh for each request so environment changes
+ * take effect without a restart, and AI calls never happen inside SQLite
+ * transactions.
+ */
+export function getServices(env: ServerEnv = process.env): WorkbenchServices {
+  const db = getDatabase(resolveDatabasePath(env));
+  const ai = readAiConfig(env);
+  const aiClient = ai ? createOpenAiClient(ai) : null;
+  return createWorkbenchServices({
+    repository: new SqliteTaskRepository(db),
+    ai,
+    aiClient,
+  });
 }
 
 export interface AiStatus {
@@ -52,10 +68,10 @@ export interface AiStatus {
 }
 
 /**
- * Placeholder for the AI Provider status. Reading the server-side AI Provider
- * configuration arrives with the AI Tailoring slice; no credentials are read
- * or exposed here.
+ * Returns only AI availability and the configured model name. Credentials and
+ * the base URL are never included. The environment is read on every call.
  */
-export function getAiStatus(): AiStatus {
-  return { available: false, model: null };
+export function getAiStatus(env: ServerEnv = process.env): AiStatus {
+  const config = readAiConfig(env);
+  return config ? { available: true, model: config.model } : { available: false, model: null };
 }

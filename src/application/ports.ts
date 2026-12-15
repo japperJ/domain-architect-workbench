@@ -21,6 +21,21 @@ export interface IdSource {
   next(): string;
 }
 
+/**
+ * Server-only AI Provider configuration. Never persisted to SQLite or exposed
+ * to the browser; only the model name is surfaced through AI status.
+ */
+export interface AiConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+/** Port for one Chat Completions call to the AI Provider. Throws on any failure. */
+export interface AiClient {
+  complete(request: { system: string; user: string }): Promise<string>;
+}
+
 export interface TaskRecord {
   id: string;
   title: string;
