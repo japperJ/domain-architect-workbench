@@ -49,6 +49,7 @@ export default async function globalSetup(): Promise<void> {
   const aiUrl = process.env.DAW_E2E_AI_BASE_URL;
   const aiModel = process.env.DAW_E2E_AI_MODEL;
   const aiApiKey = process.env.DAW_E2E_AI_API_KEY;
+  const opencodeKey = process.env.DAW_E2E_OPENCODE_KEY;
 
   if (
     !runDirectory ||
@@ -61,7 +62,8 @@ export default async function globalSetup(): Promise<void> {
     !noAiUrl ||
     !aiUrl ||
     !aiModel ||
-    !aiApiKey
+    !aiApiKey ||
+    !opencodeKey
   ) {
     throw new Error("E2E runtime environment is incomplete; check playwright.config.ts.");
   }
@@ -69,6 +71,7 @@ export default async function globalSetup(): Promise<void> {
   const root = process.cwd();
   const nextBin = resolve(root, "node_modules", "next", "dist", "bin", "next");
   const fakeServerScript = resolve(root, "tests", "e2e", "support", "fake-ai-server.mjs");
+  const fakeOpencodeScript = resolve(root, "tests", "e2e", "support", "fake-opencode.mjs");
   const started: ManagedProcess[] = [];
 
   try {
@@ -94,6 +97,9 @@ export default async function globalSetup(): Promise<void> {
           AI_BASE_URL: "",
           AI_API_KEY: "",
           AI_MODEL: "",
+          DAW_OPENCODE_BIN: fakeOpencodeScript,
+          DAW_OPENCODE_BASE_URL: `${fakeAiUrl}/v1`,
+          FAKE_OPENCODE_KEY: opencodeKey,
         },
         logDirectory: runDirectory,
       },
@@ -113,6 +119,8 @@ export default async function globalSetup(): Promise<void> {
           AI_BASE_URL: `${fakeAiUrl}/v1`,
           AI_API_KEY: aiApiKey,
           AI_MODEL: aiModel,
+          // Deterministic "CLI not installed" state on the env-configured instance.
+          DAW_OPENCODE_BIN: resolve(runDirectory, "missing-opencode-cli"),
         },
         logDirectory: runDirectory,
       },

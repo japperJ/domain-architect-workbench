@@ -4,6 +4,15 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "./api";
 
+/** Custom event fired after AI settings change so every pill/checkbox refetches. */
+export const AI_STATUS_CHANGED_EVENT = "daw:ai-status-changed";
+
+export function notifyAiStatusChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AI_STATUS_CHANGED_EVENT));
+  }
+}
+
 export interface AiStatusResponse {
   available: boolean;
   model: string | null;
@@ -60,13 +69,18 @@ export function useAiStatus(options: { enabled?: boolean } = {}): AiStatusState 
       return;
     }
     let cancelled = false;
-    void fetchAiStatus().then((status) => {
-      if (!cancelled) {
-        setState({ status: "ready", available: status.available, model: status.model });
-      }
-    });
+    function load() {
+      void fetchAiStatus().then((status) => {
+        if (!cancelled) {
+          setState({ status: "ready", available: status.available, model: status.model });
+        }
+      });
+    }
+    load();
+    window.addEventListener(AI_STATUS_CHANGED_EVENT, load);
     return () => {
       cancelled = true;
+      window.removeEventListener(AI_STATUS_CHANGED_EVENT, load);
     };
   }, [enabled]);
 

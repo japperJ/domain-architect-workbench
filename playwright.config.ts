@@ -18,6 +18,8 @@ const aiDatabasePath =
   process.env.DAW_E2E_AI_DATABASE_PATH ?? join(runDirectory, "workbench-ai.sqlite");
 const aiModel = process.env.DAW_E2E_AI_MODEL ?? "architect-e2e-model";
 const aiApiKey = process.env.DAW_E2E_AI_API_KEY ?? "fake-e2e-secret-key";
+const opencodeModel = process.env.DAW_E2E_OPENCODE_MODEL ?? "kimi-k3";
+const opencodeKey = process.env.DAW_E2E_OPENCODE_KEY ?? "fake-opencode-e2e-key";
 
 const noAiBaseUrl = `http://127.0.0.1:${noAiPort}`;
 const aiBaseUrl = `http://127.0.0.1:${aiPort}`;
@@ -34,6 +36,8 @@ process.env.DAW_E2E_AI_BASE_URL = aiBaseUrl;
 process.env.DAW_E2E_FAKE_AI_BASE_URL = fakeAiBaseUrl;
 process.env.DAW_E2E_AI_MODEL = aiModel;
 process.env.DAW_E2E_AI_API_KEY = aiApiKey;
+process.env.DAW_E2E_OPENCODE_MODEL = opencodeModel;
+process.env.DAW_E2E_OPENCODE_KEY = opencodeKey;
 
 export default defineConfig({
   testDir: "./tests/e2e",
