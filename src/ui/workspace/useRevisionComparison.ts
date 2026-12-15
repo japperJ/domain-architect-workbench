@@ -32,13 +32,13 @@ interface ComparisonState {
 
 const IDLE_STATE: ComparisonState = { pair: null, load: { status: "idle" } };
 
-class ComparisonSnapshotError extends Error {
+class RevisionReadError extends Error {
   readonly revisionNumber: number;
   readonly cause: unknown;
 
   constructor(revisionNumber: number, cause: unknown) {
     super(`Could not load Revision ${revisionNumber} for comparison.`);
-    this.name = "ComparisonSnapshotError";
+    this.name = "RevisionReadError";
     this.revisionNumber = revisionNumber;
     this.cause = cause;
   }
@@ -46,12 +46,11 @@ class ComparisonSnapshotError extends Error {
 
 /**
  * Owns the transient Revision Comparison mode inside the Revisions tab: the
- * selected base/target pair, on-demand reads of existing immutable Revision
- * snapshots, stale-response protection, and retry state. It never writes.
+ * selected base/target pair, on-demand reads of existing immutable Revisions,
+ * stale-response protection, and retry state. It never writes.
  */
 export function useRevisionComparison(taskId: string, detail: TaskDetail | null) {
   const [state, setState] = useState<ComparisonState>(IDLE_STATE);
-  const [retryKey, setRetryKey] = useState(0);
   const [openedFromRevision, setOpenedFromRevision] = useState<number | null>(null);
   const sequenceRef = useRef(0);
   const cacheRef = useRef<Map<number, RevisionDetail>>(new Map());
@@ -94,7 +93,7 @@ export function useRevisionComparison(taskId: string, detail: TaskDetail | null)
     }
 
     const sequence = ++sequenceRef.current;
-    const loadSnapshot = async (number: number): Promise<RevisionDetail> => {
+    const loadRevision = async (number: number): Promise<RevisionDetail> => {
       const cached = cacheRef.current.get(number);
       if (cached) {
         return cached;
@@ -110,11 +109,11 @@ export function useRevisionComparison(taskId: string, detail: TaskDetail | null)
         cacheRef.current.set(number, fetched);
         return fetched;
       } catch (error) {
-        throw new ComparisonSnapshotError(number, error);
+        throw new RevisionReadError(number, error);
       }
     };
 
-    void Promise.all([loadSnapshot(pair.base), loadSnapshot(pair.target)])
+    void Promise.all([loadRevision(pair.base), loadRevision(pair.target)])
       .then(([base, target]) => {
         if (sequenceRef.current !== sequence) {
           return;
@@ -142,9 +141,9 @@ export function useRevisionComparison(taskId: string, detail: TaskDetail | null)
           return;
         }
         const failure =
-          error instanceof ComparisonSnapshotError
+          error instanceof RevisionReadError
             ? error
-            : new ComparisonSnapshotError(pair.target, error);
+            : new RevisionReadError(pair.target, error);
         const mapped = describeRevisionComparisonError(failure.cause, failure.revisionNumber);
         setState((current) => {
           if (
@@ -162,7 +161,7 @@ export function useRevisionComparison(taskId: string, detail: TaskDetail | null)
         sequenceRef.current += 1;
       }
     };
-  }, [taskId, detail, state.pair, state.load.status, retryKey]);
+  }, [taskId, detail, state.pair, state.load.status]);
 
   function changePair(nextPair: RevisionPair) {
     if (!detail || !isValidComparisonPair(nextPair, detail.revisions)) {
@@ -205,11 +204,10 @@ export function useRevisionComparison(taskId: string, detail: TaskDetail | null)
   }
 
   function retry() {
-    if (!state.pair || state.load.status !== "error" || !state.load.error.retryable) {
+    if (!state.pair || state.load.status !== "error") {
       return;
     }
     setState({ pair: state.pair, load: { status: "loading" } });
-    setRetryKey((current) => current + 1);
   }
 
   function close() {

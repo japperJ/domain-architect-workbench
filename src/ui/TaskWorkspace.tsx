@@ -331,6 +331,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     }, `switching to “${target.title}”`);
   }
 
+  function closeComparison() {
+    comparison.close();
+    setFocusCompareRevision(null);
+  }
+
   function changeView(nextView: WorkspaceView) {
     if (nextView === view) {
       return;
@@ -340,8 +345,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       setView(nextView);
       clearCopyNotice();
       if (nextView !== "revisions") {
-        comparison.close();
-        setFocusCompareRevision(null);
+        closeComparison();
       }
     }, `switching to the ${label} view`);
   }
@@ -436,8 +440,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   function handleRegenerated(updated: TaskDetail) {
     setRestoreTarget(null);
     setRegenerateOpen(false);
-    comparison.close();
-    setFocusCompareRevision(null);
+    closeComparison();
     applyLatestRevision(
       updated,
       `Output Pack regenerated as Revision ${updated.latestRevisionNumber} for ${tierLabel(updated.effectiveTier)}.`,
@@ -446,8 +449,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
 
   function handleRestored(updated: TaskDetail, sourceRevisionNumber: number) {
     setRestoreTarget(null);
-    comparison.close();
-    setFocusCompareRevision(null);
+    closeComparison();
     applyLatestRevision(
       updated,
       `Revision ${sourceRevisionNumber} restored as Revision ${updated.latestRevisionNumber}.`,

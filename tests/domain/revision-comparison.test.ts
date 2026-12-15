@@ -55,7 +55,7 @@ function linesOf(entry: ComparedArtifact): string[] {
 }
 
 describe("compareRevisions", () => {
-  it("reports identical snapshots as unchanged, including the cumulative case across several Revisions", () => {
+  it("reports identical Revisions as unchanged, including the cumulative case across several Revisions", () => {
     const base = revision(1, [
       artifact("task-brief", "# Task Brief\n\nBody.", { title: "Task Brief", position: 1 }),
       artifact("sizing-rationale", "# Sizing Rationale\n\nBody.", {

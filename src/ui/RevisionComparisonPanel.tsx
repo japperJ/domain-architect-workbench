@@ -6,6 +6,7 @@ import type { ComparisonLine, ComparedArtifact, RevisionComparison } from "@/dom
 import {
   artifactGroupLabel,
   type RevisionDetail,
+  type RevisionSummary,
   type TaskDetail,
 } from "@/domain/types";
 import { Button } from "./Button";
@@ -57,7 +58,7 @@ function RevisionContextCard({
   revision,
 }: {
   label: string;
-  revision: RevisionDetail;
+  revision: RevisionSummary;
 }) {
   return (
     <div className="rounded-md border border-rule bg-surface-muted/40 px-4 py-3">
@@ -153,11 +154,11 @@ function DiffLines({ lines, title }: { lines: readonly ComparisonLine[]; title: 
 
 function ComparisonArtifactItem({ entry }: { entry: ComparedArtifact }) {
   const [expanded, setExpanded] = useState(entry.status !== "unchanged");
-  const snapshot = entry.target ?? entry.base;
-  if (!snapshot) {
+  const artifact = entry.target ?? entry.base;
+  if (!artifact) {
     return null;
   }
-  const title = snapshot.title;
+  const title = artifact.title;
   const panelId = `comparison-artifact-panel-${entry.key}`;
   const headingId = `comparison-artifact-heading-${entry.key}`;
   const metadataRows: Array<{ label: string; before: string; after: string }> = [];
@@ -182,9 +183,6 @@ function ComparisonArtifactItem({ entry }: { entry: ComparedArtifact }) {
       after: String(entry.metadataChanges.position.after),
     });
   }
-  const showLineCounts =
-    entry.status !== "unchanged" && (entry.additions > 0 || entry.deletions > 0);
-
   return (
     <li className="overflow-hidden rounded-md border border-rule bg-surface">
       <h3 id={headingId} className="min-w-0">
@@ -202,9 +200,9 @@ function ComparisonArtifactItem({ entry }: { entry: ComparedArtifact }) {
                 {entry.key}
               </code>
               <span aria-hidden="true">·</span>
-              <span>{artifactGroupLabel(snapshot.group)}</span>
+              <span>{artifactGroupLabel(artifact.group)}</span>
               <span aria-hidden="true">·</span>
-              <span>Position {snapshot.position}</span>
+              <span>Position {artifact.position}</span>
             </span>
           </span>
           <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -216,15 +214,14 @@ function ComparisonArtifactItem({ entry }: { entry: ComparedArtifact }) {
             >
               {STATUS_LABELS[entry.status]}
             </span>
-            {showLineCounts ? (
-              <span className="font-mono text-[11px] text-ink-muted">
-                +{entry.additions} −{entry.deletions}
-              </span>
-            ) : entry.status === "changed" ? (
+            {entry.status === "changed" && !entry.markdownChanged ? (
               <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted">
                 Metadata only
               </span>
             ) : null}
+            <span className="font-mono text-[11px] text-ink-muted">
+              +{entry.additions} −{entry.deletions}
+            </span>
             <svg
               aria-hidden="true"
               viewBox="0 0 20 20"
@@ -498,11 +495,7 @@ export function RevisionComparisonPanel({
       <div className="px-5 py-5 sm:px-6">
         {status === "loading" ? <LoadingState label="Loading Revision Comparison…" /> : null}
         {status === "error" && error ? (
-          <ErrorState
-            title={error.title}
-            message={error.message}
-            onRetry={error.retryable ? onRetry : undefined}
-          />
+          <ErrorState title={error.title} message={error.message} onRetry={onRetry} />
         ) : null}
         {status === "ready" && comparison && baseRevision && targetRevision ? (
           <ComparisonResults

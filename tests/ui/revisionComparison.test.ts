@@ -55,31 +55,31 @@ describe("Revision Comparison pair selection", () => {
 });
 
 describe("Revision Comparison error mapping", () => {
-  it("surfaces server messages and marks server failures retryable", () => {
+  it("surfaces server messages with retry guidance", () => {
     const server = new ApiClientError(500, "INTERNAL_ERROR", "An unexpected error occurred.");
     expect(describeRevisionComparisonError(server, 2)).toEqual({
       revisionNumber: 2,
       title: "Could not load Revision 2 for comparison",
       message: "An unexpected error occurred. Try again, or choose another Revision pair.",
-      retryable: true,
     });
   });
 
-  it("does not offer retry for an unknown Revision", () => {
+  it("surfaces an unknown Revision with retry guidance", () => {
     const missing = new ApiClientError(
       404,
       "NOT_FOUND",
       'Revision 9 was not found for Task "t1".',
     );
-    expect(describeRevisionComparisonError(missing, 9)).toMatchObject({
+    expect(describeRevisionComparisonError(missing, 9)).toEqual({
+      revisionNumber: 9,
       title: "Revision 9 was not found",
-      retryable: false,
+      message:
+        'Revision 9 was not found for Task "t1". Try again, or choose another Revision pair.',
     });
   });
 
   it("uses retry guidance for non-API failures", () => {
     const mapped = describeRevisionComparisonError(new TypeError("Failed to fetch"), 3);
-    expect(mapped.retryable).toBe(true);
     expect(mapped.message).toMatch(/local server/i);
     expect(mapped.message).toMatch(/try again/i);
   });

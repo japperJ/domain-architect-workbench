@@ -125,10 +125,17 @@ test.describe("Revision Comparison", () => {
     await page.keyboard.press("Tab");
     await expect(comparison.getByRole("button", { name: "All changes" })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(artifactToggle(comparison, "Task Brief")).toBeFocused();
+    const brief = artifactToggle(comparison, "Task Brief");
+    await expect(brief).toBeFocused();
     await expect(comparison.getByLabel("Base Revision")).toHaveValue("2");
     await expect(comparison.getByLabel("Target Revision")).toHaveValue("3");
     await expect(comparison.getByRole("button", { name: "All changes" })).toBeEnabled();
+
+    // Keyboard Enter and Space toggle the focused Artifact entry's expanded state.
+    await page.keyboard.press("Enter");
+    await expect(brief).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Space");
+    await expect(brief).toHaveAttribute("aria-expanded", "true");
 
     // Revision context and summary show both Revisions and the changed Artifact count.
     await expect(comparison).toContainText("Generated");
@@ -140,7 +147,6 @@ test.describe("Revision Comparison", () => {
     await expect(comparison.getByText("Tier changed")).toHaveCount(0);
 
     // The changed Artifact starts expanded with exact line-level changes and counts.
-    const brief = artifactToggle(comparison, "Task Brief");
     await expect(brief).toHaveAttribute("aria-expanded", "true");
     await expect(brief).toContainText("Changed");
     await expect(brief).toContainText("+1 −1");
@@ -154,9 +160,10 @@ test.describe("Revision Comparison", () => {
     ).toHaveCount(1);
     await expect(diff.getByText("Keep me", { exact: true })).toBeVisible();
 
-    // All other Artifacts are unchanged, collapsed, and expand to an explicit no-change message.
+    // All other Artifacts are unchanged, show zero line counts, stay collapsed, and expand to an explicit no-change message.
     const sizing = artifactToggle(comparison, "Sizing Rationale");
     await expect(sizing).toHaveAttribute("aria-expanded", "false");
+    await expect(sizing).toContainText("+0 −0");
     await expect(comparison.getByText("No changes in this Artifact.")).toHaveCount(0);
     await sizing.click();
     await expect(sizing).toHaveAttribute("aria-expanded", "true");
@@ -407,7 +414,7 @@ test.describe("Revision Comparison", () => {
     ).toHaveCount(0);
   });
 
-  test("identical snapshots after Restore open with No changes to the Output Pack and zero counts", async ({
+  test("Revisions with identical Output Packs after Restore open with No changes to the Output Pack and zero counts", async ({
     page,
     request,
   }) => {
@@ -452,7 +459,7 @@ test.describe("Revision Comparison", () => {
     await expect(page.getByRole("button", { name: "Compare Revision 3" })).toBeFocused();
   });
 
-  test("shows loading and a retryable error for a failed snapshot read, then succeeds on Try again", async ({
+  test("shows loading and a retryable error for a failed Revision read, then succeeds on Try again", async ({
     page,
     request,
   }) => {

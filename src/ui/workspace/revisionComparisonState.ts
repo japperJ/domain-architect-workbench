@@ -10,8 +10,6 @@ export interface RevisionComparisonErrorState {
   revisionNumber: number;
   title: string;
   message: string;
-  /** True when retrying the same Revision pair can reasonably succeed. */
-  retryable: boolean;
 }
 
 /**
@@ -78,15 +76,13 @@ export function describeRevisionComparisonError(
       return {
         revisionNumber,
         title: `Revision ${revisionNumber} was not found`,
-        message: `${error.message} It may be from an outdated link; choose another Revision pair to compare.`,
-        retryable: false,
+        message: `${error.message} Try again, or choose another Revision pair.`,
       };
     }
     return {
       revisionNumber,
       title: `Could not load Revision ${revisionNumber} for comparison`,
       message: `${error.message} Try again, or choose another Revision pair.`,
-      retryable: true,
     };
   }
   return {
@@ -94,6 +90,5 @@ export function describeRevisionComparisonError(
     title: "Could not load Revisions for comparison",
     message:
       "Check that the local server is running, then try again or choose another Revision pair.",
-    retryable: true,
   };
 }

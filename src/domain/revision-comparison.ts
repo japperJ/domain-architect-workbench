@@ -181,8 +181,24 @@ function withContext(lines: readonly NonOmittedLine[]): ComparisonLine[] {
   return result;
 }
 
-function unchangedArtifact(base: ArtifactSnapshot, target: ArtifactSnapshot): ComparedArtifact {
+function comparedArtifact(params: {
+  key: string;
+  status: ComparisonArtifactStatus;
+  base: ArtifactSnapshot | null;
+  target: ArtifactSnapshot | null;
+  metadataChanges: ArtifactMetadataChanges;
+  markdownChanged: boolean;
+  lines: ComparisonLine[];
+}): ComparedArtifact {
   return {
+    ...params,
+    additions: countLines(params.lines, "added"),
+    deletions: countLines(params.lines, "removed"),
+  };
+}
+
+function unchangedArtifact(base: ArtifactSnapshot, target: ArtifactSnapshot): ComparedArtifact {
+  return comparedArtifact({
     key: target.key,
     status: "unchanged",
     base,
@@ -190,51 +206,43 @@ function unchangedArtifact(base: ArtifactSnapshot, target: ArtifactSnapshot): Co
     metadataChanges: emptyMetadataChanges(),
     markdownChanged: false,
     lines: [],
-    additions: 0,
-    deletions: 0,
-  };
+  });
 }
 
 function addedArtifact(target: ArtifactSnapshot): ComparedArtifact {
-  const lines = lineChanges(target.markdown, "added");
-  return {
+  return comparedArtifact({
     key: target.key,
     status: "added",
     base: null,
     target,
     metadataChanges: emptyMetadataChanges(),
     markdownChanged: true,
-    lines,
-    additions: countLines(lines, "added"),
-    deletions: 0,
-  };
+    lines: lineChanges(target.markdown, "added"),
+  });
 }
 
 function removedArtifact(base: ArtifactSnapshot): ComparedArtifact {
-  const lines = lineChanges(base.markdown, "removed");
-  return {
+  return comparedArtifact({
     key: base.key,
     status: "removed",
     base,
     target: null,
     metadataChanges: emptyMetadataChanges(),
     markdownChanged: true,
-    lines,
-    additions: 0,
-    deletions: countLines(lines, "removed"),
-  };
+    lines: lineChanges(base.markdown, "removed"),
+  });
 }
 
 function changedArtifact(
   base: ArtifactSnapshot,
   target: ArtifactSnapshot,
   metadataChanges: ArtifactMetadataChanges,
+  markdownChanged: boolean,
 ): ComparedArtifact {
-  const markdownChanged = base.markdown !== target.markdown;
   const lines = markdownChanged
     ? withContext(lineDiff(markdownLines(base.markdown), markdownLines(target.markdown)))
     : [];
-  return {
+  return comparedArtifact({
     key: target.key,
     status: "changed",
     base,
@@ -242,9 +250,7 @@ function changedArtifact(
     metadataChanges,
     markdownChanged,
     lines,
-    additions: countLines(lines, "added"),
-    deletions: countLines(lines, "removed"),
-  };
+  });
 }
 
 /**
@@ -278,7 +284,7 @@ export function compareRevisions(
     if (!markdownChanged && !hasMetadataChanges(metadata)) {
       unchanged.push(unchangedArtifact(baseArtifact, targetArtifact));
     } else {
-      differences.push(changedArtifact(baseArtifact, targetArtifact, metadata));
+      differences.push(changedArtifact(baseArtifact, targetArtifact, metadata, markdownChanged));
     }
   }
 
