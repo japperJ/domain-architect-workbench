@@ -7,7 +7,7 @@ Domain Architect Workbench turns a structured Intake into a complete Markdown Ou
 - Seven Scoring Factors produce a deterministic total score and Tier Recommendation; an optional Tier Override with a written justification can change the effective Tier.
 - **Quick Change** produces 8 Core Artifacts, **Standard Change** produces 17 Artifacts (Core + Standard), and **Major Implementation** produces 25 Artifacts (Core + Standard + Major).
 - Every Artifact is editable Markdown with live preview and rendered Mermaid diagrams. Every Generation, edit, Regeneration, and Restore creates a new immutable Revision.
-- Optional AI Tailoring enriches narrative content when an OpenAI-compatible AI Provider is configured, while deterministic structure, scoring, and Tier decisions remain untouched. Failed or structurally invalid AI responses fall back to deterministic content with visible notices.
+- Optional AI Tailoring enriches narrative content when an AI Provider is configured in **Settings** — either the local **OpenCode** CLI login or an OpenAI-compatible endpoint — with `AI_*` environment variables as a fallback. Deterministic structure, scoring, and Tier decisions remain untouched. Failed or structurally invalid AI responses fall back to deterministic content with visible notices.
 - Tasks and Revisions persist in local SQLite. The latest Revision exports as a ZIP archive (Markdown Artifacts plus a manifest) or as one combined Markdown document.
 - The interface follows an "architect's drafting desk" visual direction with light and dark themes, keyboard-accessible workflows, and responsive layouts.
 
@@ -46,23 +46,51 @@ All environment variables are optional. Copy `.env.example` to `.env.local` (loa
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `DATABASE_PATH` | No | `data/workbench.sqlite` (relative to the working directory) | SQLite database file location. Relative paths resolve from the working directory; the parent directory is created automatically. |
-| `AI_BASE_URL` | No | unset | Base URL of an OpenAI-compatible Chat Completions endpoint, for example `https://api.openai.com/v1`. Trailing slashes are stripped. |
-| `AI_API_KEY` | No | unset | API key sent to the AI Provider as a Bearer token. |
-| `AI_MODEL` | No | unset | Model name sent to the AI Provider and shown in the UI and Revision metadata. |
+| `DATABASE_PATH` | No | `data/workbench.sqlite` (relative to the working directory) | SQLite database file location. Relative paths resolve from the working directory; the parent directory is created automatically. Changing it requires an app restart. |
+| `AI_BASE_URL` | No | unset | Fallback base URL of an OpenAI-compatible Chat Completions endpoint, for example `https://api.openai.com/v1`. Used only when no saved AI settings exist. Trailing slashes are stripped. |
+| `AI_API_KEY` | No | unset | Fallback API key sent to the AI Provider as a Bearer token. Used only when no saved AI settings exist. |
+| `AI_MODEL` | No | unset | Fallback model name sent to the AI Provider and shown in the UI and Revision metadata. Used only when no saved AI settings exist. |
 
 ### AI Tailoring configuration
 
-AI Tailoring is available **only when all three** of `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` are non-empty after trimming whitespace. Setting one or two of them leaves AI unavailable.
+AI is configured in the in-app **Settings** page at `/settings`. Saved settings are local to this machine and take precedence over environment variables; the `AI_*` variables are a fallback used only when no saved settings record exists. If neither a saved provider nor a complete fallback is available, AI Tailoring is unavailable. Settings changes take effect on the next request — no restart is needed. `DATABASE_PATH` remains environment-only.
 
-The AI variables are **server-only** and read at request time:
+#### Provider choices
 
-- They are never stored in SQLite and never sent to the browser. Do not prefix them with `NEXT_PUBLIC_`.
-- `GET /api/ai/status` exposes only `{ "available": boolean, "model": string | null }`; the API key and base URL are never returned. The browser uses this endpoint to show the AI availability pill and to decide whether to render AI Tailoring checkboxes.
-- In application code, AI environment variables are read only in `src/ai/config.ts`, and the API key is sent to the AI Provider only by `src/ai/openai-client.ts`.
+| Provider | Stored locally | Credential source | Endpoint |
+| --- | --- | --- | --- |
+| **OpenCode (local login)** | Provider and model only | The existing local OpenCode CLI login, resolved at request time | Fixed `https://opencode.ai/inference/go/openai/v1` |
+| **OpenAI-compatible endpoint** | Provider, base URL, model, and API key | The API key saved in this app | The saved base URL |
+
+For OpenCode, sign in once with the local CLI:
+
+```bash
+opencode auth login          # choose OpenCode Go
+opencode auth list           # confirm the OpenCode Go credential exists
+opencode models              # optional: see OpenCode Go model ids
+```
+
+The app runs `opencode auth export opencode-go` on the server, selects the active key-type credential, and discards the raw output. The credential is **never** copied into SQLite, logs, errors, API responses, or the browser. OpenCode requests include a stable per-generation `x-opencode-session` header and use the model id saved in Settings (for example `kimi-k3`). If the CLI is missing, logged out, or cannot be read, AI is unavailable with safe log-in guidance; AI never falls through to an unrelated environment key while OpenCode settings are saved. You may save an OpenCode model before logging in.
+
+For an OpenAI-compatible endpoint, enter the base URL, model, and API key in Settings. The key is:
+
+- stored server-side in the local SQLite `app_settings` table,
+- never prefilled or returned to the browser after saving (`GET /api/ai/settings` exposes only `hasApiKey`),
+- kept when you edit the endpoint/model and leave the API key field blank, and
+- discarded when you switch to OpenCode or clear saved settings.
+
+Clear saved settings from `/settings` to return to the environment fallback; if the fallback is incomplete, AI becomes unavailable.
+
+#### Server-only behavior and status
+
+- Saved AI settings and the `AI_*` variables are **server-only**. Do not prefix variables with `NEXT_PUBLIC_`.
+- `GET /api/ai/status` still exposes only `{ "available": boolean, "model": string | null }`; the API key and base URL are never returned. The browser uses this endpoint to update the AI availability pill and the AI Tailoring checkboxes after settings change.
+- `GET /api/ai/settings` returns safe state only: provider, source (`settings`, `environment`, or `none`), availability, model, the editable manual base URL, `hasApiKey`, whether saved settings override env, OpenCode CLI connection state, and whether each `AI_*` variable is set. It never returns a key.
+- `GET /api/ai/opencode` returns `{ cliAvailable, connected, label, models }` for the Settings form, with safe fallback model suggestions when the CLI is unavailable. It never returns the credential.
+- In application code, AI environment variables are read only in `src/ai/config.ts`; OpenCode CLI resolution is confined to `src/ai/opencode.ts`; and the API key is sent to the AI Provider only by `src/ai/openai-client.ts`.
 - `.env.example` contains documented, non-secret placeholder values. Real environment files (`.env`, `.env.*`, except `.env.example`), SQLite files (`*.sqlite`, `*.sqlite-*`, `*.db`, `*.db-*`), and the local `data/` directory are ignored by git.
 
-`DATABASE_PATH` is also read lazily on the server. Multiple database paths can be used in the same process; the app caches one SQLite connection per resolved path.
+`DATABASE_PATH` is also read lazily on the server. Multiple database paths can be used in the same process; the app caches one SQLite connection per resolved path. Chat Completions calls, including OpenCode requests, go to the configured provider only; the app does not contact other services.
 
 ## npm scripts
 
@@ -104,7 +132,8 @@ npm run test:e2e
 
 ## Using the app
 
-- **Header** — every page shows the wordmark link, an AI availability pill (configured model name, or "AI unavailable"), and a light/dark theme toggle. The first visit follows `prefers-color-scheme`; the toggle persists the choice in `localStorage` under `daw-theme` and applies it before first paint.
+- **Header** — every page shows the wordmark link, an AI availability pill (configured model name, or "AI unavailable"), a light/dark theme toggle, and a keyboard-accessible **Settings** link. The first visit follows `prefers-color-scheme`; the toggle persists the choice in `localStorage` under `daw-theme` and applies it before first paint. Leaving a Task Workspace with unsaved Artifact edits through the header still shows the discard confirmation.
+- **Settings** (`/settings`) — choose **OpenCode (local login)** or an **OpenAI-compatible endpoint**, inspect current AI source/status and OpenCode CLI connection state, save or clear settings, and review the read-only environment fallback (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` set/not set, and the `DATABASE_PATH` value). API keys are masked and never prefilled; success/error notices use the live region. Saving updates the header AI pill and AI availability in the wizard and Regenerate dialog without a reload.
 - **Dashboard** (`/`) — lists Tasks newest-updated first with title, effective Tier, Tier Override indicator, latest Revision number, and last-updated time. It offers **New Task**, a **Load example** menu with the three Seed Examples, and an empty state when no Tasks exist.
 - **New Task** (`/tasks/new`) — a three-step wizard: **Intake** (required Title and Raw Request; optional Desired Outcome, Requester, Affected Systems & Teams list, and Known Constraints), **Right-size** (all seven Scoring Factors, each with its 0–3 anchors, a live total out of 21, Tier Recommendation, and optional Tier Override), and **Review & generate** (Task summary, effective Tier, Artifact Catalog preview, optional AI Tailoring checkbox shown only when AI is available and unchecked by default, and Create Task). Server validation errors appear inline; a failed creation leaves no partial Task.
 - **Task Workspace** (`/tasks/:id`) — header with the Task title, effective Tier badge, override indicator, AI status, **Regenerate**, and **Export** menu (ZIP, combined Markdown). Persistent banners surface a pack/Tier mismatch and AI Tailoring Fallback on the current Revision.
@@ -222,17 +251,17 @@ AI Tailoring is optional enrichment of narrative Artifact content. It never repl
 
 ### Availability and configuration
 
-- AI Tailoring is available only when `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` are all non-empty on the server (see [Environment variables](#environment-variables)). Configuration is read at request time, never stored in SQLite, and never exposed to the browser.
-- `GET /api/ai/status` returns `{ available, model }`; the model is `null` when unavailable.
+- AI Tailoring is available when the saved provider in [Settings](#ai-tailoring-configuration) resolves successfully, or — when no settings are saved — when `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` are all non-empty on the server (see [Environment variables](#environment-variables)). Configuration is read at request time and is never exposed to the browser; a saved manual API key is stored only in the local SQLite `app_settings` table, and an OpenCode credential stays in the local CLI login.
+- `GET /api/ai/status` returns `{ available, model }`; the model is `null` when unavailable. It never returns a key or base URL.
 - Requesting AI Tailoring through the API (`aiTailoring: true` on Task creation or Regeneration) while AI is unavailable fails with **409 `AI_UNAVAILABLE`** before any Task, Revision, Artifact, or Audit Trail row is written. Request-body validation runs first, so malformed input returns 400 even when AI is unavailable.
-- The UI hides the AI Tailoring checkbox when AI is unavailable, so the 409 guard protects direct API callers. On the no-AI instance the header shows "AI unavailable", Task creation and Regeneration use deterministic packs, and no model is displayed.
+- The UI hides the AI Tailoring checkbox when AI is unavailable, so the 409 guard protects direct API callers. With no configured provider the header shows "AI unavailable", Task creation and Regeneration use deterministic packs, and no model is displayed.
 
 ### AI Provider request
 
 When AI Tailoring is requested and available:
 
 - The complete Deterministic Pack is built first. Each Artifact is then tailored sequentially in catalog order with one provider call per Artifact.
-- The client sends `POST <AI_BASE_URL without trailing slash>/chat/completions` with `Authorization: Bearer <AI_API_KEY>`, `Content-Type: application/json`, and the configured `AI_MODEL` in the request body as `{ "model": AI_MODEL, "messages": [ { "role": "system", ... }, { "role": "user", ... } ] }`.
+- The client sends `POST <configured base URL without trailing slash>/chat/completions` with `Authorization: Bearer <API key>`, `Content-Type: application/json`, and the configured model in the request body as `{ "model": MODEL, "messages": [ { "role": "system", ... }, { "role": "user", ... } ] }`. For OpenCode, the base URL is the fixed `https://opencode.ai/inference/go/openai/v1`, the key comes from the local CLI login for that request, and every call in one Generation/Regeneration carries the same `x-opencode-session: ses_<uuid>` header. For a manual endpoint, the base URL/key/model come from saved settings or the environment fallback.
 - Each request includes the Task summary, Intake scores and Tier decision, the Artifact's key, title, purpose, and required headings, and the Artifact's deterministic Markdown. Instructions require enriching narrative content only; keeping the title heading and every required heading at the same level and in the same order; not adding, removing, or reordering top-level sections (extra subheadings inside a required section are allowed); not inventing facts (unknowns stay explicit `To confirm:` prompts); and returning Markdown only, without an outer code fence.
 - The client reads the assistant text from the first choice's `message.content`. Each Artifact call has a **30-second timeout** and is attempted **once**; there are no retries.
 - A network error, timeout, non-2xx status, malformed JSON response, missing assistant content, or empty content raises a structured, credential-free error (messages never include the API key, base URL, or raw provider response) and causes Fallback for that Artifact.
@@ -259,7 +288,7 @@ Every Revision carries AI Tailoring metadata:
 | --- | --- |
 | `requested` | Whether AI Tailoring was requested for this Revision. |
 | `outcome` | `not_requested`, `applied`, `partial_fallback`, or `fallback`. |
-| `model` | The configured `AI_MODEL` when AI Tailoring was requested; `null` when not requested. |
+| `model` | The configured model name (saved settings or environment fallback) when AI Tailoring was requested; `null` when not requested. |
 | `tailoredKeys` | Keys of Artifacts whose AI content passed Structure Validation, in catalog order. |
 | `fallenBackKeys` | Keys of Artifacts that fell back to deterministic content, in catalog order. |
 | `message` | A short human-readable summary such as `"15 of 17 Artifacts tailored; 2 fell back to deterministic content."`, or `null` when not requested. |
@@ -424,11 +453,15 @@ All JSON payloads are camelCase. Error responses have a stable shape:
 { "code": "VALIDATION_ERROR", "message": "The request is invalid.", "fields": { "title": "Title is required." } }
 ```
 
-`fields` is present when field-level validation details exist, with keys such as `title`, `rawRequest`, `factorScores.blastRadius`, `override.tier`, `override.justification`, `tier`, `justification`, `markdown`, `aiTailoring`, `format`, or `body`. Request bodies are parsed strictly: unknown fields, wrong types, malformed JSON, missing required values, and invalid factor scores all return 400 `VALIDATION_ERROR`. Codes in use: `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `AI_UNAVAILABLE` (409), `REVISION_IS_CURRENT` (409), `TASK_CHANGED` (409), `INTERNAL_ERROR` (500). Responses never include stack traces, AI credentials, or provider details.
+`fields` is present when field-level validation details exist, with keys such as `title`, `rawRequest`, `factorScores.blastRadius`, `override.tier`, `override.justification`, `tier`, `justification`, `markdown`, `aiTailoring`, `format`, `provider`, `baseUrl`, `model`, `apiKey`, or `body`. Request bodies are parsed strictly: unknown fields, wrong types, malformed JSON, missing required values, and invalid factor scores all return 400 `VALIDATION_ERROR`. Codes in use: `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `AI_UNAVAILABLE` (409), `REVISION_IS_CURRENT` (409), `TASK_CHANGED` (409), `INTERNAL_ERROR` (500). Responses never include stack traces, API keys, OpenCode CLI output, or provider details.
 
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /api/ai/status` | 200 `{ available, model }`. `model` is `null` when AI Tailoring is unavailable. Never returns the API key or base URL. |
+| `GET /api/ai/settings` | 200 safe AI settings: provider, source (`settings`/`environment`/`none`), availability, model, editable manual `baseUrl` (null for OpenCode), `hasApiKey`, `savedOverridesEnv`, OpenCode `{ cliAvailable, connected, label }`, and environment set/not-set flags plus `databasePath`. Never returns an API key. |
+| `PUT /api/ai/settings` | Body `{ provider: "openai-compatible", baseUrl, model, apiKey? }` or `{ provider: "opencode", model }`. Manual base URL must be http(s), model is trimmed, and an API key is required on first save; a blank/omitted manual `apiKey` keeps the saved key. OpenCode accepts no manual key and saves even when the CLI is not connected. 200 updated safe settings; 400 with field details. |
+| `DELETE /api/ai/settings` | Clears saved AI settings and returns 200 updated safe settings. AI falls back to the environment, or becomes unavailable when no fallback exists. |
+| `GET /api/ai/opencode` | 200 `{ cliAvailable, connected, label, models }` from the local OpenCode CLI, with safe fallback model suggestions. Never returns the credential. |
 | `GET /api/examples` | 200 list of the three Seed Examples in Tier order: `{ key, title, tier, totalScore }`. |
 | `POST /api/examples/:key/load` | Creates a new Task from the Seed Example with deterministic Revision 1 and no AI Tailoring. 201 `TaskDetail`; unknown key 404. |
 | `GET /api/tasks` | 200 list of Task summaries newest-updated first: `id`, `title`, `effectiveTier`, `tierRecommendation`, `hasOverride`, `latestRevisionNumber`, `packTier` (latest Revision), `updatedAt`. |
@@ -455,7 +488,7 @@ Revision summary fields are `number`, `source`, `baseRevisionNumber`, `packTier`
 
 - Built-in `node:sqlite` (`DatabaseSync`) is the only database driver — no ORM and no external database. The database is a single SQLite file; the default location is `data/workbench.sqlite`, overridable with `DATABASE_PATH`.
 - On open, the app creates the parent directory if needed, enables `PRAGMA foreign_keys = ON`, sets `busy_timeout = 5000`, enables `journal_mode = WAL` for file databases, and applies idempotent DDL (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `CREATE TRIGGER IF NOT EXISTS`) inside a transaction. The schema is applied lazily on first use and is safe to apply repeatedly.
-- Tables: `tasks`, `revisions`, `revision_artifacts`, and `audit_events`. `revisions.task_id`, `revision_artifacts.revision_id`, and `audit_events.task_id` reference their parents with `ON DELETE RESTRICT`. Uniqueness constraints enforce one Revision number per Task and one Artifact key and position per Revision.
+- Tables: `app_settings`, `tasks`, `revisions`, `revision_artifacts`, and `audit_events`. `app_settings` stores local, server-only JSON values keyed by name with an `updated_at` timestamp; the single `ai` record holds the saved provider settings. `revisions.task_id`, `revision_artifacts.revision_id`, and `audit_events.task_id` reference their parents with `ON DELETE RESTRICT`. Uniqueness constraints enforce one Revision number per Task and one Artifact key and position per Revision.
 - **Immutability triggers** reject `UPDATE` and `DELETE` on `revisions`, `revision_artifacts`, and `audit_events`. The repository interface exposes no update or delete methods for those tables.
 - **Transactions**: multi-row writes run inside `BEGIN IMMEDIATE` … `COMMIT` (rolled back on error). `DatabaseSync` uses a synchronous shared connection, so no `await` ever happens inside a transaction; deterministic pack building, AI Tailoring calls, and export byte formatting run before the single synchronous write transaction.
 - **Connections** are cached per resolved `DATABASE_PATH` on `globalThis`, so Next.js development hot reloads and concurrent route handlers share one connection per database file. Opening is lazy, per request — `next build` does not open SQLite or require environment variables.
@@ -479,7 +512,7 @@ Code is separated into five boundaries:
    SQLite schema, database opening and transactions, and the `SqliteTaskRepository` implementation of the `TaskRepository` port. All SQL lives here. `db.ts` handles path normalization, directory creation, pragmas, idempotent schema application, and `withTransaction`.
 
 4. **AI Provider client — `src/ai/`**
-   Server-only AI configuration and the OpenAI-compatible Chat Completions client. `config.ts` is the only reader of `AI_*` environment variables and returns `null` unless all three are non-empty. `openai-client.ts` is the only code that sends the API key and calls the provider; it enforces the 30-second single-attempt timeout and raises credential-free errors. Neither file may be imported into client components. This is the only boundary that knows AI credentials.
+   Server-only AI configuration, saved-settings resolution, OpenCode CLI resolution, and the OpenAI-compatible Chat Completions client. `config.ts` is the only reader of `AI_*` environment variables and resolves saved settings over the environment fallback. `settings.ts` validates and shapes safe settings records. `opencode.ts` resolves the local CLI credential and model suggestions without exposing raw output. `openai-client.ts` is the only code that sends the API key and calls the provider; it enforces the 30-second single-attempt timeout, adds optional provider headers, and raises credential-free errors. None of these files may be imported into client components. This is the only boundary that knows AI credentials.
 
 5. **HTTP and UI — `src/app/` and `src/ui/`**
    `src/app/` holds the App Router pages (`/`, `/tasks/new`, `/tasks/[id]`, not-found, root layout, global tokens, fonts), App Router API route handlers under `src/app/api/`, the shared transport helpers in `src/app/api/_lib/handler.ts`, and the composition root in `src/app/api/_lib/container.ts`. `src/pages/api/tasks/[id]/export.ts` is the single Pages API route, used so the export response can set an exact `Content-Length`. `src/ui/` holds client components and primitives: theme provider and inline pre-paint theme script, header with AI status pill and theme toggle, Dashboard, New Task wizard steps, Task Workspace with Overview / Output Pack / Revisions, Change tier / Regenerate / Restore / discard dialogs, Markdown preview and Mermaid renderer, notice live region, API client, and export download helper.
@@ -488,7 +521,7 @@ Route handlers only parse and validate transport, call one application service, 
 
 ### Composition and request flow
 
-- `getServices()` in `src/app/api/_lib/container.ts` resolves `DATABASE_PATH`, obtains the lazily opened and cached SQLite connection, reads AI configuration for the request, creates the real `SqliteTaskRepository`, and builds request-scoped services plus an AI client when AI is configured. `getAiStatus()` returns only AI availability and the model name.
+- `getServices()` in `src/app/api/_lib/container.ts` resolves `DATABASE_PATH`, obtains the lazily opened and cached SQLite connection, reads the saved AI settings record (falling back to the environment), creates the real `SqliteTaskRepository`, and builds request-scoped services plus an AI client when AI is configured. `getAiStatus()` and actual generation resolve through the same configuration function. `getAiSettings()`, `saveAiSettings()`, and `clearAiSettings()` expose only safe settings state.
 - Because AI configuration and the AI client are composed per request, `next build` needs no environment variables and no database. App Router API routes set `export const dynamic = "force-dynamic"` and `Cache-Control: no-store`.
 - Next.js 16 route handlers and pages receive `params` as a `Promise` and await it. The root `/` dashboard and Task Workspace are client-driven so the build does not bake Task data.
 - Tests compose the same application services with a fresh temporary SQLite database, real `SqliteTaskRepository`, deterministic `Clock`/`IdSource` where needed, and the real `createOpenAiClient` pointed at a local fake OpenAI-compatible HTTP server.
@@ -506,14 +539,15 @@ src/
   application/
     ports.ts, errors.ts, requests.ts, ai-tailoring.ts, services.ts
   persistence/sqlite/
-    db.ts, schema.ts, task-repository.ts
+    db.ts, schema.ts, task-repository.ts, settings-repository.ts
   ai/
-    config.ts, openai-client.ts
+    config.ts, openai-client.ts, opencode.ts, settings.ts
   app/
     layout.tsx, globals.css, page.tsx, not-found.tsx, icon.svg
+    settings/page.tsx
     tasks/new/page.tsx, tasks/[id]/page.tsx
     api/_lib/{container.ts,handler.ts}
-    api/ai/status/route.ts
+    api/ai/status/route.ts, api/ai/settings/route.ts, api/ai/opencode/route.ts
     api/examples/route.ts, api/examples/[key]/load/route.ts
     api/tasks/route.ts, api/tasks/[id]/route.ts
     api/tasks/[id]/tier/route.ts
@@ -525,11 +559,11 @@ src/
   ui/                                # client components and primitives
 tests/
   domain/                            # Vitest: scoring, tier, catalog, structure, templates, exports
-  application/                       # Vitest: services, AI client/tailoring, exports, persistence
+  application/                       # Vitest: services, AI client/tailoring/settings, exports, persistence
   ui/                                # Vitest: pure UI helper modules
   support/                           # temp SQLite, sequence clock/ID, local fake AI server
-  e2e/                               # Playwright specs and runtime support
-docs/adr/                            # ADR 0001–0004
+  e2e/                               # Playwright specs, fake provider/OpenCode CLI, runtime support
+docs/adr/                            # ADR 0001–0005
 GLOSSARY.md                          # domain vocabulary
 ```
 
@@ -552,22 +586,23 @@ Coverage includes:
 - **Scoring and Tier Override** — boundary totals 0, 5, 6, 12, 13, 21; missing/non-integer/out-of-range/unknown factors; four anchors per factor; justification validation and trimming; override plans; clearing; no-op handling; mismatch reporting; Audit Trail events without spurious Revisions.
 - **Catalog, templates, and Structure Validation** — exact keys, titles, groups, positions, order, and 8/17/25 counts; title and required headings in order for every deterministic Artifact; Mermaid fenced blocks and label sanitization; determinism; missing optional Intake fields as `To confirm:` prompts; Sizing Rationale content; Structure Validation edge cases including fenced code blocks, extra/duplicate/wrong-level top-level headings, extra H1 headings, emptied sections, and allowed extra subheadings inside required sections.
 - **Tasks, Revisions, editing, Restore, Regeneration, and exports** — creation atomicity; Seed Example loading; full Artifact copies and byte-identical earlier Revisions; sequential numbers; base Revision numbers; pack Tier and AI metadata inheritance/copying; newest-first summaries and chronological Audit Trail; export ZIP file set/order, manifest fields, filenames and slugs, combined Markdown structure and ordering, mismatch metadata, and read-only behavior (no new rows or `updatedAt` changes); reopening a Task from a fresh service instance against the same database file.
-- **AI Tailoring** — availability requires all three variables; status exposes only availability and model; API key/base URL never leak; requesting AI while unavailable returns 409 with zero writes; provider request contract (endpoint, headers, model, messages); success → `applied`; one failure → `partial_fallback`; all failures → `fallback`; provider failures and invalid structure fall back per Artifact; scoring and membership unchanged; edit/restore metadata inheritance; model and key lists recorded.
-- **UI helper modules** — pure helpers used by the wizard, Artifact editor state, Revision views, formatting, export download handling, and theme contrast tokens are unit-tested in Node; there is no DOM/component test framework and no route-handler mocking.
+- **AI Tailoring** — saved settings override env and env fallback still requires all three variables; status exposes only availability and model; settings responses and error bodies never include the API key or CLI credential; requesting AI while unavailable returns 409 with zero writes; provider request contract (endpoint, headers, model, messages) including `x-opencode-session` on OpenCode; OpenCode resolver success, missing CLI, no credential, malformed/failed export, model listing, caching, and safe failures using a real temporary fake CLI executable; success → `applied`; one failure → `partial_fallback`; all failures → `fallback`; provider failures and invalid structure fall back per Artifact; scoring and membership unchanged; edit/restore metadata inheritance; model and key lists recorded.
+- **AI settings persistence and routes** — `app_settings` schema/idempotency, JSON set/get/delete, reopen; strict request-body validation, key retention on blank edits, OpenCode rejecting manual keys, safe `GET`/`PUT`/`DELETE` response bodies, `Cache-Control: no-store`, and 405 handling; no key appears in responses, stored OpenCode records, or test snapshots.
+- **UI helper modules** — pure helpers used by the wizard, Artifact editor state, Revision views, AI settings forms, formatting, export download handling, and theme contrast tokens are unit-tested in Node; there is no DOM/component test framework and no route-handler mocking.
 
-The suite currently runs over 300 Vitest tests across those three folders.
+The suite currently runs over 350 Vitest tests across those three folders.
 
 ### Playwright browser seam (`tests/e2e`)
 
 `npm run test:e2e` runs Chromium against the **production build** behind `next start`, driven by `playwright.config.ts`:
 
-- `globalSetup` starts three processes on loopback: a controllable local fake OpenAI-compatible provider (`tests/e2e/support/fake-ai-server.mjs`, with `/__control` endpoints for success, HTTP failure, malformed responses, empty content, invalid structure, missing title, and delays), a **no-AI** app instance with `AI_*` set empty, and an **AI-configured** app instance pointed at the fake provider with a fake model name and fake key. Each app instance uses its own temporary SQLite file under an ephemeral run directory. `globalTeardown` stops every process (with fallback kill) and removes the run directory, including SQLite files and logs.
+- `globalSetup` starts three processes on loopback: a controllable local fake OpenAI-compatible provider (`tests/e2e/support/fake-ai-server.mjs`, with `/__control` endpoints for success, HTTP failure, malformed responses, empty content, invalid structure, missing title, and delays), a **no-AI** app instance with `AI_*` set empty, and an **AI-configured** app instance pointed at the fake provider with a fake model name and fake key. The no-AI instance also receives a fake executable (`tests/e2e/support/fake-opencode.mjs`) through the test-only `DAW_OPENCODE_BIN` override and a fake local endpoint through `DAW_OPENCODE_BASE_URL`, so Settings/OpenCode specs never need a real CLI login or external network. The AI instance points `DAW_OPENCODE_BIN` at a missing path so its CLI state is deterministic. Each app instance uses its own temporary SQLite file under an ephemeral run directory. `globalTeardown` stops every process (with fallback kill) and removes the run directory, including SQLite files and logs.
 - Default ports are `3210` (no-AI app), `3211` (AI app), and `3212` (fake provider). Override them with `DAW_E2E_PORT` (which shifts the derived AI and fake-provider ports) or individually with `DAW_E2E_AI_PORT` and `DAW_E2E_FAKE_AI_PORT`. No external environment variables are required; the suite never contacts a real AI provider.
 - Tests run in one Chromium project, serially (`workers: 1`, `fullyParallel: false`, `retries: 0`). Shared-instance specs reset their temporary database before each test through a test-only helper (`tests/e2e/support/database.ts`) that clears rows and restores the immutability triggers, because the app exposes no test endpoints. Revisions and Audit Trail events are created through the real APIs.
 - The restart-persistence spec starts a dedicated production app on a free port against its own temporary SQLite file, stops it, restarts it against the same file, and verifies the Task, Revisions, AI metadata, and Audit Trail survive.
 - Tests locate elements by accessible role, label, or visible text; downloads are read from disk (ZIPs unzipped with `fflate`); clipboard content is verified through granted browser permissions. On failure, traces and screenshots are retained in `test-results/`, and CI also writes an HTML report to `playwright-report/`.
 
-Browser coverage includes the empty dashboard and Seed Examples (counts 8/17/25, groups, order, Mermaid SVGs in both themes, broken Mermaid inline error and visible source); the New Task wizard per Tier with validation, live scoring, Tier Override rules, review step, and conditional AI Tailoring checkbox; Artifact editing with live preview, unsaved-change guards, copy confirmation, read-only earlier Revisions, and Restore; Regeneration and Tier changes with mismatch banner and clearing; AI Tailoring applied, partial/fallback notices, and no-AI behavior on both instances; ZIP and combined Markdown downloads from the UI plus manifest and ordering checks; theme persistence, contrast, responsive 375px layout, keyboard navigation and dialog focus behavior; loading/error/not-found states; and persistence across restart.
+Browser coverage includes the empty dashboard and Seed Examples (counts 8/17/25, groups, order, Mermaid SVGs in both themes, broken Mermaid inline error and visible source); the New Task wizard per Tier with validation, live scoring, Tier Override rules, review step, and conditional AI Tailoring checkbox; Settings opened from the header with OpenCode model save, masked manual-key validation/retention, AI provider status changes, environment fallback precedence, OpenCode CLI connection/model suggestions, a real AI-tailored Regeneration via the fake provider and fake CLI credential with `x-opencode-session`, clearing back to unavailable, and no credential in the DOM or DB; Artifact editing with live preview, unsaved-change guards, copy confirmation, read-only earlier Revisions, and Restore; Regeneration and Tier changes with mismatch banner and clearing; AI Tailoring applied, partial/fallback notices, and no-AI behavior on both instances; ZIP and combined Markdown downloads from the UI plus manifest and ordering checks; theme persistence, contrast (including Settings in both themes and provider panels), responsive 375px layout (including Settings), keyboard navigation (including Settings) and dialog focus behavior; loading/error/not-found states; and persistence across restart.
 
 ### Running tests
 
