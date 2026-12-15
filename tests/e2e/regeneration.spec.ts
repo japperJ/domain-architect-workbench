@@ -160,7 +160,7 @@ test.describe("Regeneration and pack/Tier reconciliation", () => {
     await expect(dialog).toContainText("including any Tier Override) are not changed");
     await expect(dialog).toContainText("Not requested · Deterministic Pack");
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-    // No AI Tailoring toggle exists in this slice; confirmation names the new Revision.
+    // This default instance has no AI configuration, so no AI Tailoring toggle is shown.
     const cancelButton = dialog.getByRole("button", { name: "Cancel", exact: true });
     await expect(cancelButton).toBeFocused();
     await expect(

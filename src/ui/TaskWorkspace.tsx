@@ -31,7 +31,7 @@ import { ChangeTierDialog } from "./ChangeTierDialog";
 import { Dialog } from "./Dialog";
 import { DiscardChangesDialog } from "./DiscardChangesDialog";
 import { Field, controlClasses } from "./Field";
-import { formatTimestamp, revisionSourceLabel } from "./format";
+import { formatTimestamp, isAiFallbackOutcome, revisionSourceLabel } from "./format";
 import { useNotice } from "./NoticeProvider";
 import { RegenerateDialog } from "./RegenerateDialog";
 import { RestoreRevisionDialog } from "./RestoreRevisionDialog";
@@ -691,6 +691,37 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               <strong className="font-semibold">{tierLabel(detail.effectiveTier)}</strong>. This
               notice remains until a later Revision&apos;s pack Tier matches the effective Tier.
               Viewing, editing, copying, and exporting the Output Pack remain available.
+            </p>
+          </Callout>
+        ) : null}
+
+        {earlierRevision === null && isAiFallbackOutcome(latestRevision.aiTailoring.outcome) ? (
+          <Callout tone="caution" role="status" ariaLabel="AI Tailoring fallback">
+            <p className="font-semibold">
+              {latestRevision.aiTailoring.outcome === "partial_fallback"
+                ? "AI Tailoring fell back to deterministic content for some Artifacts"
+                : "AI Tailoring fell back to deterministic content for all Artifacts"}
+            </p>
+            <p className="mt-1">
+              Revision {latestRevision.number} requested AI Tailoring with model{" "}
+              <code className="rounded bg-caution-surface px-1.5 py-0.5 font-mono text-[11px] ring-1 ring-caution-rule">
+                {latestRevision.aiTailoring.model ?? "unknown"}
+              </code>
+              .{" "}
+              {latestRevision.aiTailoring.tailoredKeys.length > 0 ? (
+                <>
+                  {latestRevision.aiTailoring.tailoredKeys.length} of{" "}
+                  {latestRevision.aiTailoring.tailoredKeys.length +
+                    latestRevision.aiTailoring.fallenBackKeys.length}{" "}
+                  Artifacts were tailored;{" "}
+                </>
+              ) : null}
+              Fallen-back Artifacts:{" "}
+              <span className="font-mono text-[11px]">
+                {latestRevision.aiTailoring.fallenBackKeys.join(", ") || "None"}
+              </span>
+              . The complete Deterministic Pack is intact for every Artifact and earlier Revisions
+              are unchanged.
             </p>
           </Callout>
         ) : null}

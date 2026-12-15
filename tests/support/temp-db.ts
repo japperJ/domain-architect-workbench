@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createWorkbenchServices, type WorkbenchServices } from "@/application/services";
-import type { Clock, IdSource } from "@/application/ports";
+import type { AiClient, AiConfig, Clock, IdSource } from "@/application/ports";
 import { openDatabase } from "@/persistence/sqlite/db";
 import { SqliteTaskRepository } from "@/persistence/sqlite/task-repository";
 import type { DatabaseSync } from "node:sqlite";
@@ -30,6 +30,8 @@ export interface TestWorkbenchOptions {
   ids?: () => string;
   clock?: Clock;
   idSource?: IdSource;
+  ai?: AiConfig | null;
+  aiClient?: AiClient | null;
 }
 
 export interface TestWorkbench {
@@ -43,7 +45,13 @@ export function openTestWorkbench(dbPath: string, options: TestWorkbenchOptions 
   const clock: Clock = options.clock ?? (options.now ? { now: options.now } : { now: () => new Date().toISOString() });
   const ids: IdSource = options.idSource ?? (options.ids ? { next: options.ids } : { next: () => crypto.randomUUID() });
   const repository = new SqliteTaskRepository(db);
-  const services = createWorkbenchServices({ repository, clock, ids });
+  const services = createWorkbenchServices({
+    repository,
+    clock,
+    ids,
+    ai: options.ai ?? null,
+    aiClient: options.aiClient ?? null,
+  });
   return {
     db,
     services,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiClientError } from "@/ui/api";
-import { aiOutcomeLabel, revisionSourceLabel } from "@/ui/format";
+import { aiOutcomeLabel, isAiFallbackOutcome, revisionSourceLabel } from "@/ui/format";
 import { mapRestoreError } from "@/ui/RestoreRevisionDialog";
 
 describe("Revision display labels", () => {
@@ -18,6 +18,14 @@ describe("Revision display labels", () => {
     expect(aiOutcomeLabel("partial_fallback")).toBe("Partially tailored with Fallback");
     expect(aiOutcomeLabel("fallback")).toBe("Fallback to Deterministic Pack");
     expect(aiOutcomeLabel("unexpected")).toBe("unexpected");
+  });
+
+  it("shows the persistent fallback notice only for partial_fallback and fallback outcomes", () => {
+    expect(isAiFallbackOutcome("partial_fallback")).toBe(true);
+    expect(isAiFallbackOutcome("fallback")).toBe(true);
+    expect(isAiFallbackOutcome("applied")).toBe(false);
+    expect(isAiFallbackOutcome("not_requested")).toBe(false);
+    expect(isAiFallbackOutcome("unexpected")).toBe(false);
   });
 });
 

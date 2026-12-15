@@ -43,3 +43,8 @@ export function aiOutcomeLabel(outcome: string): string {
       return outcome;
   }
 }
+
+/** True when AI Tailoring was requested and at least one Artifact fell back. */
+export function isAiFallbackOutcome(outcome: string): boolean {
+  return outcome === "partial_fallback" || outcome === "fallback";
+}

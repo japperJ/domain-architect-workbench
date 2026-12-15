@@ -17,13 +17,22 @@ import {
   type TaskDetail,
   type TaskSummary,
 } from "@/domain/types";
+import { tailorPack } from "./ai-tailoring";
 import {
   aiUnavailableError,
   notFoundError,
   revisionIsCurrentError,
   validationError,
 } from "./errors";
-import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from "./ports";
+import type {
+  AiClient,
+  AiConfig,
+  Clock,
+  IdSource,
+  RevisionRecord,
+  TaskRecord,
+  TaskRepository,
+} from "./ports";
 import {
   parseArtifactEditInput,
   parseCreateTaskInput,
@@ -36,6 +45,10 @@ export interface WorkbenchServiceDependencies {
   repository: TaskRepository;
   clock?: Clock;
   ids?: IdSource;
+  /** Server-only AI Provider configuration; null means AI Tailoring is unavailable. */
+  ai?: AiConfig | null;
+  /** Real or injected AI Provider client paired with `ai`. */
+  aiClient?: AiClient | null;
 }
 
 export interface WorkbenchServices {
@@ -69,6 +82,9 @@ export function createWorkbenchServices(
   const { repository } = dependencies;
   const clock = dependencies.clock ?? systemClock;
   const ids = dependencies.ids ?? uuidSource;
+  const aiConfig = dependencies.ai ?? null;
+  const aiClient = dependencies.aiClient ?? null;
+  const aiAvailable = aiConfig !== null && aiClient !== null;
 
   function getTaskDetail(taskId: string): TaskDetail {
     const task = repository.getTask(taskId);
@@ -190,9 +206,11 @@ export function createWorkbenchServices(
 
   async function createTask(input: unknown): Promise<TaskDetail> {
     const parsed = parseCreateTaskInput(input);
-    // An AI Provider is not wired in this slice. Validation runs first so an
-    // invalid request is always a 400; a valid request for AI Tailoring is
-    // rejected with 409 before any Task, Revision, or Audit Trail row is written.
+    // AI Tailoring on initial Task creation is wired in a later slice; this
+    // slice adds AI Tailoring to Regeneration only. Validation runs first so an
+    // invalid request is always a 400; a valid request for AI Tailoring on
+    // creation is rejected with 409 before any Task, Revision, or Audit row is
+    // written.
     if (parsed.aiTailoring) {
       throw aiUnavailableError();
     }
@@ -275,11 +293,13 @@ export function createWorkbenchServices(
 
   /**
    * Regenerates the Output Pack from the Task's current Intake and effective
-   * Tier as a new `regenerated` Revision. AI Tailoring is not wired in this
-   * slice: an explicit request is rejected with 409 before any database write,
-   * clock tick, or ID allocation. Deterministic Regeneration appends the full
-   * Deterministic Pack for the effective Tier without modifying earlier
-   * Revisions, the Intake, scoring, Tier Override, or effective Tier.
+   * Tier as a new `regenerated` Revision. When AI Tailoring is requested and
+   * available, the full Deterministic Pack is built first and each Artifact is
+   * tailored sequentially with the AI Provider outside any SQLite transaction.
+   * Provider failures and Structure Validation failures fall back per Artifact
+   * and Regeneration still persists the complete pack. Requesting AI Tailoring
+   * while unavailable is rejected with 409 before any clock tick, ID
+   * allocation, or database write.
    */
   async function regenerate(taskId: string, input: unknown = {}): Promise<TaskDetail> {
     const parsed = parseRegenerateInput(input);
@@ -288,10 +308,37 @@ export function createWorkbenchServices(
     if (!existingTask) {
       throw notFoundError(`Task "${taskId}" was not found.`);
     }
-    // AI Tailoring is not available in this slice. The guard runs after body
-    // validation and Task lookup, before any clock, ID, or database write.
-    if (parsed.aiTailoring) {
+    // The guard runs after body validation and Task lookup, before any clock,
+    // ID, database write, or AI Provider call.
+    if (parsed.aiTailoring && !aiAvailable) {
       throw aiUnavailableError();
+    }
+
+    // Compute the Deterministic Pack and run AI Tailoring outside SQLite
+    // transactions; DatabaseSync is synchronous, so no await may occur inside.
+    const intake: Intake = {
+      title: existingTask.title,
+      rawRequest: existingTask.rawRequest,
+      desiredOutcome: existingTask.desiredOutcome,
+      requester: existingTask.requester,
+      affectedSystems: [...existingTask.affectedSystems],
+      constraints: existingTask.constraints,
+      factorScores: { ...existingTask.factorScores },
+    };
+    const ctx = createArtifactContext(intake, existingTask.tierOverride);
+    const deterministicPack = buildDeterministicPack(ctx);
+
+    let artifacts = deterministicPack;
+    let aiTailoring = notRequestedAiTailoring();
+    if (parsed.aiTailoring && aiConfig !== null && aiClient !== null) {
+      const tailored = await tailorPack({
+        pack: deterministicPack,
+        ctx,
+        client: aiClient,
+        model: aiConfig.model,
+      });
+      artifacts = tailored.artifacts;
+      aiTailoring = tailored.aiTailoring;
     }
 
     repository.runInTransaction(() => {
@@ -299,18 +346,6 @@ export function createWorkbenchServices(
       if (!task) {
         throw notFoundError(`Task "${taskId}" was not found.`);
       }
-
-      const intake: Intake = {
-        title: task.title,
-        rawRequest: task.rawRequest,
-        desiredOutcome: task.desiredOutcome,
-        requester: task.requester,
-        affectedSystems: [...task.affectedSystems],
-        constraints: task.constraints,
-        factorScores: { ...task.factorScores },
-      };
-      const ctx = createArtifactContext(intake, task.tierOverride);
-      const artifacts = buildDeterministicPack(ctx);
 
       const timestamp = clock.now();
       const number = repository.getNextRevisionNumber(taskId);
@@ -322,7 +357,7 @@ export function createWorkbenchServices(
         baseRevisionNumber: null,
         packTier: ctx.effectiveTier,
         createdAt: timestamp,
-        aiTailoring: notRequestedAiTailoring(),
+        aiTailoring,
       };
 
       repository.insertRevision(revision, artifacts);
