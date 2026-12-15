@@ -68,6 +68,16 @@ _Avoid_: Default pack, base template
 A built-in sample request, one per Tier, that can be loaded to create a ready-made Task with an initial Output Pack.
 _Avoid_: Demo data, sample task
 
+### Export
+
+**Export**:
+A read-only rendering of a Task's latest Revision as a ZIP archive, combined Markdown document, or PDF Task Report; it creates no Revision and no Audit Trail event.
+_Avoid_: Backup, download job
+
+**Task Report**:
+A self-contained, print-ready presentation of a Task and the latest Revision's Output Pack for PDF export, containing the Task's Intake, Tier and Revision metadata, Sizing, Table of Contents, and every rendered Artifact.
+_Avoid_: Report, PDF document, pack printout
+
 ### Generation and history
 
 **Generation**:
