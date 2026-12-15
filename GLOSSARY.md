@@ -79,8 +79,16 @@ Optional enrichment or rewriting of an Artifact's narrative content by an AI Pro
 _Avoid_: AI generation, AI mode
 
 **AI Provider**:
-An OpenAI-compatible Chat Completions endpoint configured through server-side environment variables and identified by its model name.
+An OpenAI-compatible Chat Completions endpoint, configured locally in Settings or through server-side environment fallback, and identified by its model name. It is either a saved OpenAI-compatible endpoint or OpenCode using the local CLI login.
 _Avoid_: LLM, model, AI service
+
+**AI Settings**:
+The local, server-only provider configuration saved in the workbench: a manual OpenAI-compatible endpoint with its key, or an OpenCode model that reuses the local CLI credential. Saved AI Settings take precedence over environment variables.
+_Avoid_: Preferences, account settings, credentials file
+
+**OpenCode**:
+The local OpenCode CLI whose existing OpenCode Go login can supply AI Provider requests without copying its credential into the workbench.
+_Avoid_: OAuth provider, AI account
 
 **Structure Validation**:
 The check that AI-tailored Markdown keeps the Artifact's title heading and every required heading at the expected level and order.
