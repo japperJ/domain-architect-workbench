@@ -59,7 +59,7 @@ The AI variables are **server-only** and read at request time:
 
 - They are never stored in SQLite and never sent to the browser. Do not prefix them with `NEXT_PUBLIC_`.
 - `GET /api/ai/status` exposes only `{ "available": boolean, "model": string | null }`; the API key and base URL are never returned. The browser uses this endpoint to show the AI availability pill and to decide whether to render AI Tailoring checkboxes.
-- In application code, AI environment variables are read only in `src/ai/config.ts`, and the API key is held only by `src/ai/openai-client.ts`.
+- In application code, AI environment variables are read only in `src/ai/config.ts`, and the API key is sent to the AI Provider only by `src/ai/openai-client.ts`.
 - `.env.example` contains documented, non-secret placeholder values. Real environment files (`.env`, `.env.*`, except `.env.example`), SQLite files (`*.sqlite`, `*.sqlite-*`, `*.db`, `*.db-*`), and the local `data/` directory are ignored by git.
 
 `DATABASE_PATH` is also read lazily on the server. Multiple database paths can be used in the same process; the app caches one SQLite connection per resolved path.
@@ -478,7 +478,7 @@ Code is separated into five boundaries:
    SQLite schema, database opening and transactions, and the `SqliteTaskRepository` implementation of the `TaskRepository` port. All SQL lives here. `db.ts` handles path normalization, directory creation, pragmas, idempotent schema application, and `withTransaction`.
 
 4. **AI Provider client — `src/ai/`**
-   Server-only AI configuration and the OpenAI-compatible Chat Completions client. `config.ts` is the only reader of `AI_*` environment variables and returns `null` unless all three are non-empty. `openai-client.ts` is the only code that holds the API key and calls the provider; it enforces the 30-second single-attempt timeout and raises credential-free errors. Neither file may be imported into client components. This is the only boundary that knows AI credentials.
+   Server-only AI configuration and the OpenAI-compatible Chat Completions client. `config.ts` is the only reader of `AI_*` environment variables and returns `null` unless all three are non-empty. `openai-client.ts` is the only code that sends the API key and calls the provider; it enforces the 30-second single-attempt timeout and raises credential-free errors. Neither file may be imported into client components. This is the only boundary that knows AI credentials.
 
 5. **HTTP and UI — `src/app/` and `src/ui/`**
    `src/app/` holds the App Router pages (`/`, `/tasks/new`, `/tasks/[id]`, not-found, root layout, global tokens, fonts), App Router API route handlers under `src/app/api/`, the shared transport helpers in `src/app/api/_lib/handler.ts`, and the composition root in `src/app/api/_lib/container.ts`. `src/pages/api/tasks/[id]/export.ts` is the single Pages API route, used so the export response can set an exact `Content-Length`. `src/ui/` holds client components and primitives: theme provider and inline pre-paint theme script, header with AI status pill and theme toggle, Dashboard, New Task wizard steps, Task Workspace with Overview / Output Pack / Revisions, Change tier / Regenerate / Restore / discard dialogs, Markdown preview and Mermaid renderer, notice live region, API client, and export download helper.
