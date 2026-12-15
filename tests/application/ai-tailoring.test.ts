@@ -755,6 +755,56 @@ describe("AI Tailoring on Regeneration", () => {
       ]);
     },
   );
+
+  it("stops after five optimistic attempts with 409 TASK_CHANGED and writes no stale Regeneration when the Task keeps changing", async () => {
+    const created = await workbench.services.loadSeedExample("quick-change");
+    let tierChanges = 0;
+    aiServer.setHandler(async (request) => {
+      // Change the effective Tier once per attempt, triggered by the first
+      // Artifact of each pack in catalog order.
+      if (artifactKeyFromPrompt(userContent(request)) === "task-brief") {
+        tierChanges += 1;
+        const tier = tierChanges % 2 === 1 ? "standard-change" : "major-implementation";
+        await workbench.services.changeTier(created.id, {
+          tier,
+          justification: `Scope changed during attempt ${tierChanges}.`,
+        });
+      }
+      return successResponse(request);
+    });
+
+    const error = await expectApiError(
+      workbench.services.regenerate(created.id, { aiTailoring: true }),
+      { status: 409, code: "TASK_CHANGED" },
+    );
+    expect(error.message).toContain("changed while the Output Pack was being regenerated");
+
+    // Exactly five attempts ran; each missed attempt wrote no Revision, Artifact
+    // snapshot, pack_generated event, or stale pack.
+    expect(tierChanges).toBe(5);
+    const detail = await workbench.services.getTaskDetail(created.id);
+    expect(detail.latestRevisionNumber).toBe(1);
+    expect(detail.revisions.map((entry) => entry.number)).toEqual([1]);
+    expect(detail.auditTrail.map((event) => event.type)).toEqual([
+      "task_created",
+      "pack_generated",
+      "tier_overridden",
+      "tier_overridden",
+      "tier_overridden",
+      "tier_overridden",
+      "tier_overridden",
+    ]);
+    const storedRevisions = workbench.db
+      .prepare("SELECT id, number FROM revisions ORDER BY number ASC")
+      .all() as Array<{ id: string; number: number }>;
+    expect(
+      storedRevisions.map((row) => ({ id: row.id, number: Number(row.number) })),
+    ).toEqual([{ id: "ai-2", number: 1 }]);
+    const storedArtifacts = workbench.db
+      .prepare("SELECT COUNT(*) AS count FROM revision_artifacts")
+      .get() as { count: number };
+    expect(Number(storedArtifacts.count)).toBe(8);
+  });
 });
 
 describe("AI Tailoring metadata lifecycle with real Regeneration metadata", () => {
