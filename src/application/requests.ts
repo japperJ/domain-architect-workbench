@@ -211,6 +211,46 @@ export function parseTierChangeInput(input: unknown): TierChangeInput {
   return justification === undefined ? { tier } : { tier, justification };
 }
 
+export interface ArtifactEditInput {
+  markdown: string;
+}
+
+const ARTIFACT_EDIT_KEYS = new Set(["markdown"]);
+
+/**
+ * Strictly validates the transport shape of an Artifact edit. The Task, the
+ * Artifact key in the latest Revision, and non-empty trimmed Markdown are
+ * checked by the edit use case.
+ */
+export function parseArtifactEditInput(input: unknown): ArtifactEditInput {
+  if (!isPlainObject(input)) {
+    throw validationError("The request body must be a JSON object.", {
+      body: "Provide a JSON object with a markdown field.",
+    });
+  }
+
+  const fields = Object.create(null) as Record<string, string>;
+
+  for (const key of Object.keys(input)) {
+    if (!ARTIFACT_EDIT_KEYS.has(key)) {
+      fields[key] = "Unknown field.";
+    }
+  }
+
+  const rawMarkdown = input.markdown;
+  if (rawMarkdown === undefined || rawMarkdown === null) {
+    fields.markdown = "Markdown is required.";
+  } else if (typeof rawMarkdown !== "string") {
+    fields.markdown = "Markdown must be a string.";
+  }
+
+  if (Object.keys(fields).length > 0 || typeof rawMarkdown !== "string") {
+    throw validationError("The Artifact edit contains invalid or missing fields.", fields);
+  }
+
+  return { markdown: rawMarkdown };
+}
+
 function readRequiredText(
   value: unknown,
   key: string,

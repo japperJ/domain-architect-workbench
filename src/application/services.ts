@@ -10,6 +10,7 @@ import {
   type TierOverrideInput,
 } from "@/domain/tier";
 import {
+  copyAiTailoringMetadata,
   notRequestedAiTailoring,
   type Intake,
   type TaskDetail,
@@ -17,7 +18,11 @@ import {
 } from "@/domain/types";
 import { aiUnavailableError, notFoundError, validationError } from "./errors";
 import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from "./ports";
-import { parseCreateTaskInput, parseTierChangeInput } from "./requests";
+import {
+  parseArtifactEditInput,
+  parseCreateTaskInput,
+  parseTierChangeInput,
+} from "./requests";
 
 export interface WorkbenchServiceDependencies {
   repository: TaskRepository;
@@ -32,6 +37,7 @@ export interface WorkbenchServices {
   listTasks(): Promise<TaskSummary[]>;
   getTaskDetail(taskId: string): Promise<TaskDetail>;
   changeTier(taskId: string, input: unknown): Promise<TaskDetail>;
+  editArtifact(taskId: string, artifactKey: string, input: unknown): Promise<TaskDetail>;
 }
 
 const systemClock: Clock = {
@@ -256,6 +262,75 @@ export function createWorkbenchServices(
     return getTaskDetail(taskId);
   }
 
+  /**
+   * Saves one Artifact's Markdown as a new edited Revision of the latest
+   * Revision. Every other Artifact is copied unchanged, and the base Revision's
+   * pack Tier and AI Tailoring metadata are carried forward verbatim.
+   */
+  async function editArtifact(
+    taskId: string,
+    artifactKey: string,
+    input: unknown,
+  ): Promise<TaskDetail> {
+    const parsed = parseArtifactEditInput(input);
+
+    repository.runInTransaction(() => {
+      const task = repository.getTask(taskId);
+      if (!task) {
+        throw notFoundError(`Task "${taskId}" was not found.`);
+      }
+      const baseRevision = repository.getLatestRevisionWithArtifacts(taskId);
+      if (!baseRevision) {
+        throw new Error(`Task "${taskId}" has no Revision.`);
+      }
+      const target = baseRevision.artifacts.find((artifact) => artifact.key === artifactKey);
+      if (!target) {
+        throw notFoundError(
+          `Artifact "${artifactKey}" was not found in the latest Revision.`,
+        );
+      }
+
+      const markdown = parsed.markdown.trim();
+      if (markdown.length === 0) {
+        throw validationError("The Artifact edit contains invalid or missing fields.", {
+          markdown: "Enter non-empty Markdown for the Artifact.",
+        });
+      }
+
+      const timestamp = clock.now();
+      const number = repository.getNextRevisionNumber(taskId);
+      const artifacts = baseRevision.artifacts.map((artifact) =>
+        artifact.key === artifactKey ? { ...artifact, markdown } : { ...artifact },
+      );
+      const revision: RevisionRecord = {
+        id: ids.next(),
+        taskId,
+        number,
+        source: "edited",
+        baseRevisionNumber: baseRevision.number,
+        packTier: baseRevision.packTier,
+        createdAt: timestamp,
+        aiTailoring: copyAiTailoringMetadata(baseRevision.aiTailoring),
+      };
+
+      repository.insertRevision(revision, artifacts);
+      repository.touchTaskUpdatedAt(taskId, timestamp);
+      repository.insertAuditEvent({
+        taskId,
+        type: "artifact_edited",
+        timestamp,
+        revisionNumber: number,
+        details: {
+          artifactKey,
+          baseRevisionNumber: baseRevision.number,
+          revisionNumber: number,
+        },
+      });
+    });
+
+    return getTaskDetail(taskId);
+  }
+
   return {
     listExamples,
     loadSeedExample,
@@ -263,5 +338,6 @@ export function createWorkbenchServices(
     listTasks,
     getTaskDetail: async (taskId: string) => getTaskDetail(taskId),
     changeTier,
+    editArtifact,
   };
 }
