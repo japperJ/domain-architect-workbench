@@ -165,7 +165,7 @@ test.beforeEach(() => {
   resetE2eDatabase();
 });
 
-test.describe("New Task wizard — Request, live Right-sizing, and review", () => {
+test.describe("New Task wizard — Intake, live Right-sizing, and review", () => {
   test("creates a Quick Change Task at the 5/6 score boundary with live summary updates, loading state, and a populated Task Workspace", async ({
     page,
   }) => {
@@ -194,7 +194,7 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
     await expect(page.getByText("Title is required.", { exact: true })).toBeVisible();
     await expect(page.getByText("Raw Request is required.", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Title", { exact: true })).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("heading", { level: 2, name: "Request" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Intake" })).toBeVisible();
 
     await page.getByLabel("Title", { exact: true }).fill("Quick Change boundary Task");
     await page
@@ -229,7 +229,7 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
     await expect(page.getByRole("alert").filter({ hasText: "Check the highlighted fields" })).toBeVisible();
     for (const factor of FACTORS) {
       await expect(
-        page.getByText(`Select a rating from 0 to 3 for ${factor.label}.`, { exact: true }),
+        page.getByText(`${factor.label} rating is required.`, { exact: true }),
       ).toBeVisible();
     }
     await expect(page.getByRole("heading", { level: 2, name: "Review & generate" })).toHaveCount(0);
@@ -248,10 +248,10 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
 
     await page.getByRole("button", { name: "Continue to Review" }).click();
     await expect(
-      page.getByText("Select a rating from 0 to 3 for Investment & Strategic Impact.", { exact: true }),
+      page.getByText("Investment & Strategic Impact rating is required.", { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("Select a rating from 0 to 3 for Blast Radius.", { exact: true }),
+      page.getByText("Blast Radius rating is required.", { exact: true }),
     ).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: "Review & generate" })).toHaveCount(0);
 
@@ -669,7 +669,7 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
         contentType: "application/json",
         body: JSON.stringify({
           code: "VALIDATION_ERROR",
-          message: "The Task request contains invalid or missing fields.",
+          message: "The Task Intake contains invalid or missing fields.",
           fields: {
             title: "Title must be a string.",
             "factorScores.blastRadius": "Blast Radius rating must be an integer from 0 to 3.",
@@ -682,10 +682,10 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
 
     await page.getByRole("button", { name: "Create Task" }).click();
 
-    // Request-field errors send the architect back to step 1 with the error inline.
-    const requestHeading = page.getByRole("heading", { level: 2, name: "Request" });
+    // Intake-field errors send the architect back to step 1 with the error inline.
+    const requestHeading = page.getByRole("heading", { level: 2, name: "Intake" });
     await expect(requestHeading).toBeVisible();
-    await expect(page.getByRole("alert").filter({ hasText: "The Task request contains invalid or missing fields." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "The Task Intake contains invalid or missing fields." })).toBeVisible();
     await expect(page.getByText("Title must be a string.", { exact: true })).toBeVisible();
     const titleInput = page.getByLabel("Title", { exact: true });
     await expect(titleInput).toHaveAttribute("aria-invalid", "true");
@@ -718,7 +718,7 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
         contentType: "application/json",
         body: JSON.stringify({
           code: "VALIDATION_ERROR",
-          message: "The Task request contains invalid or missing fields.",
+          message: "The Task Intake contains invalid or missing fields.",
           fields: {
             "factorScores.blastRadius": "Blast Radius rating must be an integer from 0 to 3.",
             "override.tier": "Select a valid Tier for the Tier Override.",
@@ -730,7 +730,7 @@ test.describe("New Task wizard — Request, live Right-sizing, and review", () =
 
     await page.getByRole("button", { name: "Create Task" }).click();
     await expect(page.getByRole("heading", { level: 2, name: "Right-size" })).toBeVisible();
-    await expect(page.getByRole("alert").filter({ hasText: "The Task request contains invalid or missing fields." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "The Task Intake contains invalid or missing fields." })).toBeVisible();
     await expect(
       factorGroup(page, "Blast Radius").getByText("Blast Radius rating must be an integer from 0 to 3.", { exact: true }),
     ).toBeVisible();

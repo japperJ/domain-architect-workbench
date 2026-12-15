@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import { taskStatus } from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
 const STANDARD_TITLE = "Expose real-time stock availability to partner marketplace API";
@@ -138,6 +139,16 @@ test.describe("Responsive drafting desk at 375px", () => {
     await expect(pane.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
     await expectNoHorizontalOverflow(page, "saved workspace at 375px");
 
+    // Discard also returns focus deterministically to Edit at 375px.
+    await pane.getByRole("button", { name: "Edit", exact: true }).click();
+    const discardTextarea = pane.getByLabel("Markdown");
+    await expect(discardTextarea).toBeFocused();
+    await discardTextarea.fill("# Discard me\n\nUnsaved narrow-screen draft.");
+    await pane.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(pane.getByLabel("Markdown")).toHaveCount(0);
+    await expect(pane.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+    await expect(taskStatus(page)).toContainText("Revision 2 · Edited");
+
     // Change tier dialog fits, validates, and saves an override.
     await page.getByRole("tab", { name: "Overview" }).click();
     await expect(page.getByRole("region", { name: "Right-sizing" })).toBeVisible();
@@ -223,16 +234,16 @@ test.describe("Responsive drafting desk at 375px", () => {
     ).toBeVisible();
   });
 
-  test("creates a Task through the full wizard at 375px: request, scoring cards, override, review, create", async ({
+  test("creates a Task through the full wizard at 375px: Intake, scoring cards, override, review, create", async ({
     page,
     request,
   }) => {
     test.setTimeout(60_000);
     await page.goto("/tasks/new");
     await expect(page.getByRole("heading", { level: 1, name: "New Task" })).toBeVisible();
-    await expectNoHorizontalOverflow(page, "wizard request step at 375px");
+    await expectNoHorizontalOverflow(page, "wizard intake step at 375px");
 
-    // Step 1: Request with add/remove Affected Systems & Teams.
+    // Step 1: Intake with add/remove Affected Systems & Teams.
     await page.getByLabel("Title", { exact: true }).fill("Mobile checkout confirmation change");
     await page.getByLabel("Raw Request", { exact: true }).fill("Please add a delivery window to the confirmation.");
     await page.getByLabel("Desired Outcome", { exact: true }).fill("Customers see a delivery window.");
@@ -250,7 +261,7 @@ test.describe("Responsive drafting desk at 375px", () => {
     await expect(removeButtons).toHaveCount(2);
     await expect(systemInput).toBeFocused();
     await page.getByLabel("Known Constraints", { exact: true }).fill("Launch remains in four weeks.");
-    await expectNoHorizontalOverflow(page, "wizard request step with entries at 375px");
+    await expectNoHorizontalOverflow(page, "wizard intake step with entries at 375px");
     await page.getByRole("button", { name: "Continue to Right-size" }).click();
 
     // Step 2: all seven scoring cards and live summary fit at 375px.

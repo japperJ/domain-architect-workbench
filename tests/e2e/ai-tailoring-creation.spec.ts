@@ -9,6 +9,13 @@ import {
 } from "./support/ai-control";
 import { resetAiE2eDatabase, resetE2eDatabase } from "./support/database";
 import { e2eRuntime } from "./support/runtime";
+import {
+  artifactNavigator,
+  fallbackNotice,
+  pane,
+  revisionItems,
+  taskIdFromUrl,
+} from "./support/workspace";
 
 const runtime = e2eRuntime();
 
@@ -35,25 +42,6 @@ const FACTORS = [
 
 // Total 2 → Quick Change.
 const QUICK_SCORES = [1, 0, 1, 0, 0, 0, 0] as const;
-
-function fallbackNotice(page: Page) {
-  return page.getByRole("status", { name: "AI Tailoring fallback" });
-}
-
-function revisionItems(page: Page) {
-  return page
-    .getByRole("region", { name: "Revisions" })
-    .getByRole("list", { name: "Revision history" })
-    .getByRole("listitem");
-}
-
-function artifactNavigator(page: Page) {
-  return page.getByRole("navigation", { name: "Artifact navigator" });
-}
-
-function pane(page: Page) {
-  return page.getByRole("region", { name: /^Artifact: / });
-}
 
 async function rateScores(page: Page, values: readonly number[]): Promise<void> {
   for (const [index, rating] of values.entries()) {
@@ -100,14 +88,6 @@ async function createWithTailoring(page: Page): Promise<void> {
   ]);
   expect(JSON.parse(createRequest.postData() ?? "{}")).toMatchObject({ aiTailoring: true });
   await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-}
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
 }
 
 async function fetchDetail(request: APIRequestContext, taskId: string) {
@@ -337,10 +317,15 @@ test.describe("AI Tailoring when creating a Task on the AI-configured app instan
     await expect(current).toContainText("Fallen-back Artifacts:");
     await expect(current).toContainText("task-brief");
 
-    // The notice persists across reload.
+    // The notice persists across reload and every workspace view.
     await page.reload();
     await expect(fallbackNotice(page)).toBeVisible();
     await expect(fallbackNotice(page)).toContainText("all Artifacts");
+    await expect(fallbackNotice(page)).toContainText("Current Revision 1");
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await expect(fallbackNotice(page)).toBeVisible();
+    await page.getByRole("tab", { name: "Revisions" }).click();
+    await expect(fallbackNotice(page)).toBeVisible();
   });
 
   test("creates the Task with the complete Deterministic Pack and a persistent fallback notice when the provider returns structurally invalid content", async ({

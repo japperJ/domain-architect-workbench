@@ -9,6 +9,19 @@ import {
 } from "./support/ai-control";
 import { resetAiE2eDatabase } from "./support/database";
 import { e2eRuntime } from "./support/runtime";
+import {
+  artifactNavigator,
+  fallbackNotice,
+  liveAnnouncement,
+  loadSeedFromMenu,
+  pane,
+  readOnlyBanner,
+  regenerateDialog,
+  regenerateTrigger,
+  revisionItems,
+  taskIdFromUrl,
+  taskStatus,
+} from "./support/workspace";
 
 const AI_TITLE = "Add delivery-window to click-and-collect confirmation email";
 
@@ -27,62 +40,6 @@ const runtime = e2eRuntime();
 
 // Every test in this file talks to the AI-configured app instance.
 test.use({ baseURL: runtime.aiBaseUrl });
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
-}
-
-function regenerateDialog(page: Page) {
-  return page.getByRole("dialog", { name: /Regenerate Revision \d+\?/ });
-}
-
-function regenerateTrigger(page: Page) {
-  return page.getByRole("button", { name: "Regenerate", exact: true });
-}
-
-function taskStatus(page: Page) {
-  return page.getByRole("group", { name: "Task status" });
-}
-
-function fallbackNotice(page: Page) {
-  return page.getByRole("status", { name: "AI Tailoring fallback" });
-}
-
-function liveAnnouncement(page: Page) {
-  return page.locator('[role="status"][aria-live="polite"]');
-}
-
-function revisionsPanel(page: Page) {
-  return page.getByRole("region", { name: "Revisions" });
-}
-
-function revisionItems(page: Page) {
-  return revisionsPanel(page)
-    .getByRole("list", { name: "Revision history" })
-    .getByRole("listitem");
-}
-
-function pane(page: Page) {
-  return page.getByRole("region", { name: /^Artifact: / });
-}
-
-function artifactNavigator(page: Page) {
-  return page.getByRole("navigation", { name: "Artifact navigator" });
-}
-
-async function loadQuickSeed(page: Page): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page
-    .getByRole("menuitem", { name: new RegExp(AI_TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
-    .click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: AI_TITLE })).toBeVisible();
-}
 
 async function openRegenerateWithAi(page: Page): Promise<void> {
   await regenerateTrigger(page).click();
@@ -129,7 +86,7 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
     expect(dashboardHtml).not.toContain(runtime.aiApiKey);
     expect(dashboardHtml).not.toContain(runtime.fakeAiBaseUrl);
 
-    await loadQuickSeed(page);
+    await loadSeedFromMenu(page, AI_TITLE);
     const taskId = taskIdFromUrl(page);
     const initial = await fetchDetail(request, taskId);
     expect(initial.latestRevisionNumber).toBe(1);
@@ -279,7 +236,7 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
     await expect(fallbackNotice(page)).toHaveCount(0);
   });
 
-  test("shows a persistent amber fallback notice for a partially tailored Revision, keeps only the invalid Artifact deterministic, and hides the notice while viewing an earlier Revision", async ({
+  test("shows a persistent amber fallback notice for a partially tailored current Revision that stays visible across views and while viewing an earlier Revision, keeps only the invalid Artifact deterministic", async ({
     page,
     request,
   }) => {
@@ -287,7 +244,7 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
       failKeys: ["impact-checklist"],
       failureKind: "invalid_structure",
     });
-    await loadQuickSeed(page);
+    await loadSeedFromMenu(page, AI_TITLE);
     const taskId = taskIdFromUrl(page);
     const initial = await fetchDetail(request, taskId);
 
@@ -365,21 +322,45 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
     await expect(currentItem).toContainText("Fallen-back Artifacts:");
     await expect(currentItem).toContainText("impact-checklist");
 
-    // The notice persists across reload for the current Revision.
+    // The notice belongs to the current (latest) Revision and persists across
+    // reload, viewing an earlier Revision, and every workspace view.
     await page.reload();
     await expect(fallbackNotice(page)).toBeVisible();
+    await expect(fallbackNotice(page)).toContainText("Current Revision 2");
     await expect(fallbackNotice(page)).toContainText("impact-checklist");
 
-    // Viewing an earlier Revision hides the current Revision's fallback notice, then returning restores it.
     await page.getByRole("tab", { name: "Revisions" }).click();
     await revisionItems(page)
       .nth(1)
       .getByRole("button", { name: "View Revision 1" })
       .click();
-    await expect(page.getByRole("region", { name: "Read-only Revision" })).toBeVisible();
-    await expect(fallbackNotice(page)).toHaveCount(0);
-    await page.getByRole("button", { name: "Back to current" }).click();
+    await expect(readOnlyBanner(page)).toBeVisible();
+    await expect(pane(page).getByRole("heading", { level: 1, name: "Task Brief" })).toBeVisible();
     await expect(fallbackNotice(page)).toBeVisible();
+    await expect(fallbackNotice(page)).toContainText("Current Revision 2");
+    await expect(fallbackNotice(page)).toContainText("impact-checklist");
+    await expect(fallbackNotice(page)).toContainText(runtime.aiModel);
+
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await expect(page.getByRole("region", { name: "Task details" })).toBeVisible();
+    await expect(fallbackNotice(page)).toBeVisible();
+    await expect(fallbackNotice(page)).toContainText("Current Revision 2");
+
+    await page.getByRole("tab", { name: "Revisions" }).click();
+    await expect(revisionItems(page)).toHaveCount(2);
+    await expect(fallbackNotice(page)).toBeVisible();
+
+    await page.getByRole("tab", { name: "Output Pack" }).click();
+    await expect(readOnlyBanner(page)).toBeVisible();
+    await expect(fallbackNotice(page)).toBeVisible();
+
+    await page.getByRole("button", { name: "Back to current" }).click();
+    await expect(readOnlyBanner(page)).toHaveCount(0);
+    await expect(fallbackNotice(page)).toBeVisible();
+
+    await page.reload();
+    await expect(fallbackNotice(page)).toBeVisible();
+    await expect(fallbackNotice(page)).toContainText("Current Revision 2");
   });
 
   test("shows a persistent fallback notice when the AI Provider fails for every Artifact while the complete Deterministic Pack remains", async ({
@@ -387,7 +368,7 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
     request,
   }) => {
     await configureFakeAi({ mode: "http_error" });
-    await loadQuickSeed(page);
+    await loadSeedFromMenu(page, AI_TITLE);
     const taskId = taskIdFromUrl(page);
     const initial = await fetchDetail(request, taskId);
 
@@ -446,7 +427,7 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
     page,
     request,
   }) => {
-    await loadQuickSeed(page);
+    await loadSeedFromMenu(page, AI_TITLE);
     const taskId = taskIdFromUrl(page);
     const before = await fetchDetail(request, taskId);
 

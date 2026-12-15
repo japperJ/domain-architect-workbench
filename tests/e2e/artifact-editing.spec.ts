@@ -1,69 +1,24 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import {
+  artifactNavigator,
+  discardButton,
+  discardDialog,
+  editButton,
+  editor,
+  escapeRegExp,
+  liveAnnouncement,
+  livePreview,
+  loadSeedFromMenu,
+  pane,
+  saveButton,
+  taskIdFromUrl,
+  taskStatus,
+} from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
 const STANDARD_TITLE = "Expose real-time stock availability to partner marketplace API";
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-async function loadSeedFromMenu(page: Page, title: string): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(escapeRegExp(title)) }).click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-}
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
-}
-
-function pane(page: Page) {
-  return page.getByRole("region", { name: /^Artifact: / });
-}
-
-function artifactNavigator(page: Page) {
-  return page.getByRole("navigation", { name: "Artifact navigator" });
-}
-
-function taskStatus(page: Page) {
-  return page.getByRole("group", { name: "Task status" });
-}
-
-function liveAnnouncement(page: Page) {
-  return page.locator('[role="status"][aria-live="polite"]');
-}
-
-function discardDialog(page: Page) {
-  return page.getByRole("dialog", { name: "Discard unsaved changes?" });
-}
-
-function editor(page: Page) {
-  return pane(page).getByLabel("Markdown");
-}
-
-function livePreview(page: Page) {
-  return pane(page).getByRole("region", { name: "Live preview" });
-}
-
-function editButton(page: Page) {
-  return pane(page).getByRole("button", { name: "Edit", exact: true });
-}
-
-function saveButton(page: Page) {
-  return pane(page).getByRole("button", { name: "Save changes" });
-}
-
-function discardButton(page: Page) {
-  return pane(page).getByRole("button", { name: "Discard", exact: true });
-}
 
 test.beforeEach(() => {
   resetE2eDatabase();
@@ -142,9 +97,10 @@ test.describe("Artifact editing with live preview", () => {
     expect(editRequests).toHaveLength(1);
     expect(JSON.parse(editRequests[0])).toEqual({ markdown: submittedDraft });
 
-    // Save closes the editor, shows saved feedback, announces via the live region, and renders saved content.
+    // Save closes the editor, returns focus to Edit, shows saved feedback, announces via the live region, and renders saved content.
     await expect(editor(page)).toHaveCount(0);
     await expect(editButton(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(editButton(page)).toBeFocused();
     await expect(liveAnnouncement(page)).toHaveText("Artifact edit saved as Revision 2.");
     // The saved notice is a visible, non-live echo; the global live region above is the single announcement.
     const savedNotice = pane(page).getByRole("note");

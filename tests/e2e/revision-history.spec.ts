@@ -1,74 +1,23 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import {
+  artifactNavigator,
+  discardDialog,
+  editButton,
+  editor,
+  liveAnnouncement,
+  loadSeedFromMenu,
+  pane,
+  readOnlyBanner,
+  restoreDialog,
+  revisionItems,
+  revisionsPanel,
+  taskIdFromUrl,
+  taskStatus,
+} from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-async function loadSeedFromMenu(page: Page, title: string): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(escapeRegExp(title)) }).click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-}
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
-}
-
-function pane(page: Page) {
-  return page.getByRole("region", { name: /^Artifact: / });
-}
-
-function artifactNavigator(page: Page) {
-  return page.getByRole("navigation", { name: "Artifact navigator" });
-}
-
-function taskStatus(page: Page) {
-  return page.getByRole("group", { name: "Task status" });
-}
-
-function liveAnnouncement(page: Page) {
-  return page.locator('[role="status"][aria-live="polite"]');
-}
-
-function discardDialog(page: Page) {
-  return page.getByRole("dialog", { name: "Discard unsaved changes?" });
-}
-
-function revisionsPanel(page: Page) {
-  return page.getByRole("region", { name: "Revisions" });
-}
-
-function revisionItems(page: Page) {
-  return revisionsPanel(page)
-    .getByRole("list", { name: "Revision history" })
-    .getByRole("listitem");
-}
-
-function readOnlyBanner(page: Page) {
-  return page.getByRole("region", { name: "Read-only Revision" });
-}
-
-function editor(page: Page) {
-  return pane(page).getByLabel("Markdown");
-}
-
-function editButton(page: Page) {
-  return pane(page).getByRole("button", { name: "Edit", exact: true });
-}
-
-function restoreDialog(page: Page) {
-  return page.getByRole("dialog", { name: /Restore Revision \d+\?/ });
-}
 
 test.beforeEach(() => {
   resetE2eDatabase();
@@ -735,6 +684,56 @@ test.describe("Copy Markdown", () => {
     await expect(pane(page).getByText(/Copied Markdown/i)).toHaveCount(0);
     expect(await (await request.get(`/api/tasks/${taskId}`)).json()).toEqual(beforeCopy);
     await expect(readOnlyBanner(page)).toBeVisible();
+  });
+
+  test("copies the unsaved editor draft exactly while editing without creating a Revision and returns to stored copy after Discard", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await loadSeedFromMenu(page, QUICK_TITLE);
+    const taskId = taskIdFromUrl(page);
+    const before = await (await request.get(`/api/tasks/${taskId}`)).json();
+    const storedBrief = before.latestRevision.artifacts[0].markdown;
+
+    await editButton(page).click();
+    const draft = [
+      "# Unsaved Draft Brief",
+      "",
+      "## Notes",
+      "",
+      "  Indented line with trailing spaces  ",
+      "",
+      "- [ ] Copy me from the draft",
+    ].join("\n");
+    await editor(page).fill(draft);
+    await expect(pane(page).getByText("Editing · Unsaved changes")).toBeVisible();
+
+    await pane(page).getByRole("button", { name: "Copy Markdown" }).click();
+    const draftConfirmation = pane(page).getByText(/Copied Markdown/i);
+    await expect(draftConfirmation).toBeVisible();
+    await expect(draftConfirmation).toHaveAttribute("role", "note");
+    await expect(draftConfirmation).toContainText("Task Brief");
+    await expect(draftConfirmation).toContainText("unsaved draft");
+    await expect(draftConfirmation).toContainText("Revision 1");
+    await expect(liveAnnouncement(page)).toContainText("Copied Markdown");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(draft);
+
+    // Copying the draft never mutates the Task or creates a Revision.
+    expect(await (await request.get(`/api/tasks/${taskId}`)).json()).toEqual(before);
+    await expect(taskStatus(page)).toContainText("Revision 1 · Generated");
+
+    // Discard returns to the stored Revision; Copy Markdown then copies stored Markdown.
+    await pane(page).getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(editor(page)).toHaveCount(0);
+    await pane(page).getByRole("button", { name: "Copy Markdown" }).click();
+    const storedConfirmation = pane(page).getByText(/Copied Markdown/i);
+    await expect(storedConfirmation).toHaveCount(1);
+    await expect(storedConfirmation).toBeVisible();
+    await expect(storedConfirmation).not.toContainText("unsaved draft");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(storedBrief);
+    expect(await (await request.get(`/api/tasks/${taskId}`)).json()).toEqual(before);
   });
 });
 

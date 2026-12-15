@@ -1,6 +1,13 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import {
+  escapeRegExp,
+  liveAnnouncement,
+  loadSeedFromMenu,
+  mismatchBanner,
+  taskStatus,
+} from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
 
@@ -16,30 +23,6 @@ const FACTOR_KEYS = [
 
 function scoresRecord(values: readonly number[]): Record<string, number> {
   return Object.fromEntries(FACTOR_KEYS.map((key, index) => [key, values[index]]));
-}
-
-async function loadQuickSeed(page: Page): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(QUICK_TITLE) }).click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: QUICK_TITLE })).toBeVisible();
-}
-
-function taskStatus(page: Page) {
-  return page.getByRole("group", { name: "Task status" });
-}
-
-function mismatchBanner(page: Page) {
-  return page.getByRole("status", { name: "Output Pack Tier mismatch" });
-}
-
-function liveAnnouncement(page: Page) {
-  return page.locator('[role="status"][aria-live="polite"]');
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Resolves a label/value row in a definition list by its exact dt label. */
@@ -232,7 +215,7 @@ test.describe("Task Workspace Overview", () => {
   test("Changes to an override Tier with client validation, shows the mismatch banner across reload, then clears the override back to the Tier Recommendation", async ({
     page,
   }) => {
-    await loadQuickSeed(page);
+    await loadSeedFromMenu(page, QUICK_TITLE);
     await page.getByRole("tab", { name: "Overview" }).click();
 
     const details = page.getByRole("region", { name: "Task details" });
@@ -441,7 +424,7 @@ test.describe("Task Workspace Overview", () => {
   test("shows server validation errors inline in the Change tier dialog, handles general failures, and closes on Escape returning focus", async ({
     page,
   }) => {
-    await loadQuickSeed(page);
+    await loadSeedFromMenu(page, QUICK_TITLE);
     await page.getByRole("tab", { name: "Overview" }).click();
 
     const sizing = page.getByRole("region", { name: "Right-sizing" });

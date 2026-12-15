@@ -1,6 +1,22 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import {
+  artifactNavigator,
+  discardDialog,
+  editButton,
+  editor,
+  liveAnnouncement,
+  loadSeedFromMenu,
+  mismatchBanner,
+  pane,
+  readOnlyBanner,
+  regenerateDialog,
+  regenerateTrigger,
+  revisionItems,
+  taskIdFromUrl,
+  taskStatus,
+} from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
 
@@ -29,80 +45,6 @@ const STANDARD_KEYS = [
 
 const QUICK_PACK_KEYS = CORE_KEYS;
 const STANDARD_PACK_KEYS = [...CORE_KEYS, ...STANDARD_KEYS];
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-async function loadSeedFromMenu(page: Page, title: string): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(escapeRegExp(title)) }).click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-}
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
-}
-
-function pane(page: Page) {
-  return page.getByRole("region", { name: /^Artifact: / });
-}
-
-function artifactNavigator(page: Page) {
-  return page.getByRole("navigation", { name: "Artifact navigator" });
-}
-
-function taskStatus(page: Page) {
-  return page.getByRole("group", { name: "Task status" });
-}
-
-function mismatchBanner(page: Page) {
-  return page.getByRole("status", { name: "Output Pack Tier mismatch" });
-}
-
-function liveAnnouncement(page: Page) {
-  return page.locator('[role="status"][aria-live="polite"]');
-}
-
-function regenerateTrigger(page: Page) {
-  return page.getByRole("button", { name: "Regenerate", exact: true });
-}
-
-function regenerateDialog(page: Page) {
-  return page.getByRole("dialog", { name: /Regenerate Revision \d+\?/ });
-}
-
-function discardDialog(page: Page) {
-  return page.getByRole("dialog", { name: "Discard unsaved changes?" });
-}
-
-function revisionsPanel(page: Page) {
-  return page.getByRole("region", { name: "Revisions" });
-}
-
-function revisionItems(page: Page) {
-  return revisionsPanel(page)
-    .getByRole("list", { name: "Revision history" })
-    .getByRole("listitem");
-}
-
-function readOnlyBanner(page: Page) {
-  return page.getByRole("region", { name: "Read-only Revision" });
-}
-
-function editor(page: Page) {
-  return pane(page).getByLabel("Markdown");
-}
-
-function editButton(page: Page) {
-  return pane(page).getByRole("button", { name: "Edit", exact: true });
-}
 
 test.beforeEach(() => {
   resetE2eDatabase();
