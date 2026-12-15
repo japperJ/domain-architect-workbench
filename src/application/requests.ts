@@ -251,6 +251,24 @@ export function parseArtifactEditInput(input: unknown): ArtifactEditInput {
   return { markdown: rawMarkdown };
 }
 
+const CANONICAL_REVISION_NUMBER = /^[1-9]\d*$/;
+
+/**
+ * Parses a Revision number supplied as a route parameter or a service call.
+ * Only positive safe integers (or canonical decimal strings such as "2") are
+ * valid; anything else returns null so callers can respond with 404 NOT_FOUND.
+ */
+export function parseRevisionNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === "string" && CANONICAL_REVISION_NUMBER.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 function readRequiredText(
   value: unknown,
   key: string,
