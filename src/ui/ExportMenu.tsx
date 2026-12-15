@@ -14,6 +14,13 @@ import {
   parseDownloadFilename,
   type ExportAction,
 } from "./exportDownload";
+import {
+  TASK_REPORT_ACTION_DESCRIPTION,
+  TASK_REPORT_ACTION_LABEL,
+  describeTaskReportOpenFailure,
+  taskReportOpenedMessage,
+  taskReportPath,
+} from "./taskReport";
 
 export function ExportMenu({
   detail,
@@ -98,6 +105,35 @@ export function ExportMenu({
     } else if (event.key === "Tab") {
       setOpen(false);
     }
+  }
+
+  function openTaskReport() {
+    if (disabled || busy) {
+      return;
+    }
+    close(true);
+    // Open synchronously from the click/keyboard activation so the browser
+    // treats it as a user gesture and allows the new tab.
+    let opened: Window | null = null;
+    let failureReason: "blocked" | "error" = "blocked";
+    try {
+      opened = window.open(taskReportPath(detail.id), "_blank");
+    } catch {
+      failureReason = "error";
+    }
+    if (!opened) {
+      // Inline role="alert" callout is the single announcement for the failure.
+      onExportFailed(describeTaskReportOpenFailure(failureReason));
+      return;
+    }
+    try {
+      // Preserve noopener semantics without passing the noopener feature, which
+      // makes browsers return null even when the new tab was opened.
+      opened.opener = null;
+    } catch {
+      // The report tab is already open; ignore cross-origin window restrictions.
+    }
+    onExported(taskReportOpenedMessage(revision.number));
   }
 
   async function startDownload(action: ExportAction) {
@@ -256,6 +292,23 @@ export function ExportMenu({
               </span>
             </button>
           ))}
+          <button
+            ref={(node) => {
+              itemRefs.current[actions.length] = node;
+            }}
+            type="button"
+            role="menuitem"
+            disabled={disabled || busy}
+            onClick={openTaskReport}
+            className="flex w-full flex-col gap-1 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:opacity-60"
+          >
+            <span className="font-serif text-[15px] font-medium leading-snug text-ink">
+              {TASK_REPORT_ACTION_LABEL}
+            </span>
+            <span className="font-mono text-[10px] leading-relaxed text-ink-muted">
+              {TASK_REPORT_ACTION_DESCRIPTION}
+            </span>
+          </button>
         </div>
       ) : null}
     </div>
