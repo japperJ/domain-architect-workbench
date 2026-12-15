@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { tierLabel } from "@/domain/tier";
 import type { TaskDetail } from "@/domain/types";
@@ -11,6 +11,15 @@ import { Dialog } from "./Dialog";
 import { revisionSourceLabel } from "./format";
 import { useNotice } from "./NoticeProvider";
 import { OverrideBadge, TierBadge } from "./TierBadge";
+
+interface AiStatusResponse {
+  available: boolean;
+  model: string | null;
+}
+
+type AiStatusState =
+  | { status: "loading" }
+  | { status: "ready"; available: boolean; model: string | null };
 
 /** Maps a failed Regeneration response to an inline message. */
 export function mapRegenerateError(error: unknown, nextRevisionNumber: number): string {
@@ -24,8 +33,9 @@ export function mapRegenerateError(error: unknown, nextRevisionNumber: number): 
  * Accessible confirmation for Regeneration. It explains that a new Revision
  * (latest + 1) is appended from the Task's current Intake and effective Tier,
  * that earlier Revisions are kept intact, and that the Task's Intake and
- * effective Tier are not changed. Focus starts on Cancel and returns to the
- * trigger when closed; failures stay inline for retry.
+ * effective Tier are not changed. The AI Tailoring checkbox appears only when
+ * AI is available and is unchecked by default. Focus starts on Cancel and
+ * returns to the trigger when closed; failures stay inline for retry.
  */
 export function RegenerateDialog({
   detail,
@@ -39,11 +49,39 @@ export function RegenerateDialog({
   const { announce } = useNotice();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatusState>({ status: "loading" });
+  const [aiTailoring, setAiTailoring] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<AiStatusResponse>("/api/ai/status")
+      .then((response) => {
+        if (!cancelled) {
+          setAiStatus({
+            status: "ready",
+            available: response.available === true && typeof response.model === "string",
+            model: typeof response.model === "string" ? response.model : null,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          // If status cannot be read, behave as unavailable: no toggle is shown.
+          setAiStatus({ status: "ready", available: false, model: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const latestRevision = detail.latestRevision;
   const nextRevisionNumber = detail.latestRevisionNumber + 1;
   const packTierDiffers = latestRevision.packTier !== detail.effectiveTier;
+  const aiAvailable = aiStatus.status === "ready" && aiStatus.available;
+  const aiModel = aiStatus.status === "ready" ? aiStatus.model : null;
+  const aiRequested = aiAvailable && aiTailoring;
 
   function requestClose() {
     if (submitting) {
@@ -63,7 +101,7 @@ export function RegenerateDialog({
         `/api/tasks/${encodeURIComponent(detail.id)}/revisions`,
         {
           method: "POST",
-          body: JSON.stringify({ aiTailoring: false }),
+          body: JSON.stringify({ aiTailoring: aiRequested }),
         },
       );
       setSubmitting(false);
@@ -148,8 +186,58 @@ export function RegenerateDialog({
           <dt className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-ink-muted">
             AI Tailoring
           </dt>
-          <dd className="text-ink">Not requested · Deterministic Pack</dd>
+          <dd className="min-w-0 break-words text-ink">
+            {aiStatus.status === "loading" ? (
+              "Checking AI availability…"
+            ) : aiAvailable ? (
+              <>
+                Optional · Model{" "}
+                <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink ring-1 ring-rule">
+                  {aiModel}
+                </code>
+              </>
+            ) : (
+              "Not requested · Deterministic Pack"
+            )}
+          </dd>
         </dl>
+
+        {aiAvailable ? (
+          <div className="rounded-md border border-rule bg-surface-muted/40 px-4 py-3">
+            <label className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                checked={aiTailoring}
+                onChange={(event) => setAiTailoring(event.target.checked)}
+                disabled={submitting}
+                aria-labelledby="regenerate-ai-tailoring-label"
+                aria-describedby="regenerate-ai-tailoring-hint"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              />
+              <span className="min-w-0">
+                <span
+                  id="regenerate-ai-tailoring-label"
+                  className="block text-sm font-medium text-ink"
+                >
+                  AI Tailoring
+                </span>
+                <span
+                  id="regenerate-ai-tailoring-hint"
+                  className="mt-1 block text-sm leading-relaxed text-ink-muted"
+                >
+                  Optional. Enrich each Artifact&apos;s narrative content with the AI Provider
+                  model{" "}
+                  <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink ring-1 ring-rule">
+                    {aiModel}
+                  </code>
+                  . Keys, titles, required headings, and catalog order are validated and
+                  preserved; any failed Artifact falls back to deterministic content. AI Tailoring
+                  can take longer than a deterministic Regeneration.
+                </span>
+              </span>
+            </label>
+          </div>
+        ) : null}
 
         {packTierDiffers ? (
           <Callout tone="caution">

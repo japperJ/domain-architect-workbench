@@ -144,9 +144,23 @@ export function RestoreRevisionDialog({
           <dt className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-ink-muted">
             AI Tailoring
           </dt>
-          <dd className="text-ink">
-            {aiOutcomeLabel(revision.aiTailoring.outcome)}
-            {revision.aiTailoring.model ? ` · Model ${revision.aiTailoring.model}` : ""}
+          <dd className="min-w-0 space-y-0.5 break-words text-ink">
+            <p>
+              {aiOutcomeLabel(revision.aiTailoring.outcome)}
+              {" · "}Model {revision.aiTailoring.model ?? "Not used"}
+            </p>
+            <p className="text-xs text-ink-muted">
+              Tailored Artifacts:{" "}
+              <span className="font-mono text-[11px] text-ink">
+                {revision.aiTailoring.tailoredKeys.join(", ") || "None"}
+              </span>
+            </p>
+            <p className="text-xs text-ink-muted">
+              Fallen-back Artifacts:{" "}
+              <span className="font-mono text-[11px] text-ink">
+                {revision.aiTailoring.fallenBackKeys.join(", ") || "None"}
+              </span>
+            </p>
           </dd>
         </dl>
 

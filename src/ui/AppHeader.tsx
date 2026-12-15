@@ -52,6 +52,7 @@ function AiStatusPill() {
       <span
         className="inline-flex min-w-0 items-center gap-2 rounded-full border border-rule bg-surface px-2.5 py-1 font-mono text-[10px] tracking-[0.04em] text-ink-muted sm:px-3 sm:text-[11px]"
         title={ai.model ? `AI Provider configured: ${ai.model}` : "AI Provider configured"}
+        aria-label={ai.model ? `AI available: ${ai.model}` : "AI available"}
       >
         <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
         <span className="truncate">

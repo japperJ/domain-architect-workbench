@@ -149,32 +149,36 @@ export function RevisionsPanel({
                   <MetaTerm>AI Tailoring</MetaTerm>
                   <dd className="min-w-0 space-y-1 break-words text-ink">
                     <p>
-                      {aiOutcomeLabel(ai.outcome)}
+                      <span className="font-medium">{aiOutcomeLabel(ai.outcome)}</span>
+                      {" · "}Model{" "}
                       {ai.model ? (
-                        <>
-                          {" · "}Model{" "}
-                          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-ink ring-1 ring-rule">
-                            {ai.model}
-                          </code>
-                        </>
-                      ) : null}
+                        <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-ink ring-1 ring-rule">
+                          {ai.model}
+                        </code>
+                      ) : (
+                        <span className="text-ink-muted">Not used</span>
+                      )}
                     </p>
-                    {ai.tailoredKeys.length > 0 ? (
-                      <p className="text-ink-muted">
-                        Tailored Artifacts:{" "}
+                    <p className="text-ink-muted">
+                      Tailored Artifacts:{" "}
+                      {ai.tailoredKeys.length > 0 ? (
                         <span className="font-mono text-[11px] text-ink">
                           {ai.tailoredKeys.join(", ")}
                         </span>
-                      </p>
-                    ) : null}
-                    {ai.fallenBackKeys.length > 0 ? (
-                      <p className="text-caution">
-                        Fell back to Deterministic Pack:{" "}
+                      ) : (
+                        <span>None</span>
+                      )}
+                    </p>
+                    <p className={ai.fallenBackKeys.length > 0 ? "text-caution" : "text-ink-muted"}>
+                      Fallen-back Artifacts:{" "}
+                      {ai.fallenBackKeys.length > 0 ? (
                         <span className="font-mono text-[11px]">
                           {ai.fallenBackKeys.join(", ")}
                         </span>
-                      </p>
-                    ) : null}
+                      ) : (
+                        <span>None</span>
+                      )}
+                    </p>
                     {ai.message ? (
                       <p className="text-xs leading-relaxed text-ink-muted">{ai.message}</p>
                     ) : null}
