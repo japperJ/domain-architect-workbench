@@ -31,8 +31,69 @@ export function mermaid(source: string): string {
   return ["```mermaid", source.trim(), "```"].join("\n");
 }
 
+/**
+ * Escapes user-supplied text that is interpolated inline into template prose,
+ * list items, or table cells. Structural Markdown punctuation is backslash
+ * escaped so user text can never create headings (ATX or Setext), code fences,
+ * thematic breaks, HTML, Mermaid blocks, or inline code/emphasis/link syntax,
+ * while ordinary prose characters and line breaks remain readable. Intake
+ * fields are sanitized once at render time in `sanitizeArtifactContext`.
+ */
+export function escapeInlineUserText(value: string): string {
+  const normalized = value.replace(/\r\n?/g, "\n");
+  return normalized
+    .split("\n")
+    .map((line) => {
+      const escaped = line.replace(/[\\`*_[\]<>#~|]/g, "\\$&");
+      // Neutralize block-start constructs: Setext/thematic break lines, bullet
+      // lists, and ordered list markers. Leading whitespace is preserved.
+      return escaped
+        .replace(/^(\s*)([-+=])/, "$1\\$2")
+        .replace(/^(\s*\d+)([.)])(?=\s)/, "$1\\$2");
+    })
+    .join("\n");
+}
+
+/**
+ * Wraps free-form block text (the Raw Request) in a fenced code block whose
+ * fence is longer than every backtick run in the content, so user text cannot
+ * close the fence or introduce rendered headings, Mermaid blocks, or HTML.
+ */
+export function fenceUserBlock(value: string): string {
+  const normalized = value.replace(/\r\n?/g, "\n");
+  let maxRun = 0;
+  for (const match of normalized.matchAll(/`+/g)) {
+    maxRun = Math.max(maxRun, match[0].length);
+  }
+  const fence = "`".repeat(Math.max(3, maxRun + 1));
+  return [`${fence}text`, normalized, fence].join("\n");
+}
+
+/** Returns a context whose user-supplied Intake values are Markdown-safe. */
+export function sanitizeArtifactContext(ctx: ArtifactContext): ArtifactContext {
+  return {
+    ...ctx,
+    title: escapeInlineUserText(ctx.title),
+    rawRequest: fenceUserBlock(ctx.rawRequest),
+    desiredOutcome:
+      ctx.desiredOutcome === null ? null : escapeInlineUserText(ctx.desiredOutcome),
+    requester: ctx.requester === null ? null : escapeInlineUserText(ctx.requester),
+    affectedSystems: ctx.affectedSystems.map(escapeInlineUserText),
+    constraints: ctx.constraints === null ? null : escapeInlineUserText(ctx.constraints),
+    tierOverride: ctx.tierOverride
+      ? { ...ctx.tierOverride, justification: escapeInlineUserText(ctx.tierOverride.justification) }
+      : null,
+  };
+}
+
 export function escapeTableCell(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+  // User text is inline-escaped before it reaches table cells, so only collapse
+  // line breaks (which would break the GFM row) and ensure unescaped pipes are
+  // delimited without double-escaping already-escaped ones.
+  return value
+    .replace(/(?<!\\)\|/g, "\\|")
+    .replace(/\r?\n/g, " ")
+    .trim();
 }
 
 export function gfmTable(headers: readonly string[], rows: readonly (readonly string[])[]): string {

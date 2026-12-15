@@ -1,3 +1,4 @@
+import { sanitizeArtifactContext } from "./templates/helpers";
 import type { ArtifactContext, ArtifactDefinition, ArtifactGroup, RequiredHeading } from "./types";
 
 type HeadingText<H extends readonly RequiredHeading[]> = H[number]["text"];
@@ -34,7 +35,8 @@ export function defineArtifact<const H extends readonly RequiredHeading[]>(
     requiredHeadings: spec.requiredHeadings,
     includesMermaid: spec.includesMermaid,
     render(ctx: ArtifactContext): string {
-      const sections = spec.sections(ctx) as Record<string, string | undefined>;
+      const safeCtx = sanitizeArtifactContext(ctx);
+      const sections = spec.sections(safeCtx) as Record<string, string | undefined>;
       const parts = [`# ${spec.title}`];
       for (const heading of spec.requiredHeadings) {
         const body = sections[heading.text];
