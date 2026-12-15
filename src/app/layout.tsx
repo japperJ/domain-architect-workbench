@@ -8,10 +8,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 import "./globals.css";
 
-import { AppHeader } from "@/ui/AppHeader";
-import { NavigationGuardProvider } from "@/ui/navigationGuard";
-import { NoticeProvider } from "@/ui/NoticeProvider";
-import { ThemeProvider } from "@/ui/theme";
+import { AppShell } from "@/ui/AppShell";
 import { THEME_INIT_SCRIPT } from "@/ui/theme-script";
 
 export const metadata: Metadata = {
@@ -37,16 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="antialiased">
-        <ThemeProvider>
-          <NavigationGuardProvider>
-            <NoticeProvider>
-              <div className="flex min-h-screen flex-col">
-                <AppHeader />
-                <div className="flex-1">{children}</div>
-              </div>
-            </NoticeProvider>
-          </NavigationGuardProvider>
-        </ThemeProvider>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

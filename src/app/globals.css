@@ -424,3 +424,133 @@
   margin: 0.5rem 0 0;
   max-height: 18rem;
 }
+
+/*
+ * Read-only Task Report: always printed on A4 portrait from the light palette.
+ * The cover summary is page one, every Artifact starts on a new page, and
+ * headings, tables, figures, and code blocks avoid awkward page splits.
+ */
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+
+.report-shell {
+  color-scheme: light;
+  background-color: var(--paper);
+  color: var(--ink);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.report-shell .draft-prose {
+  max-width: none;
+}
+
+.report-cover {
+  break-after: page;
+  page-break-after: always;
+}
+
+.report-artifact {
+  break-before: page;
+  page-break-before: always;
+}
+
+.report-shell h1,
+.report-shell h2,
+.report-shell h3,
+.report-shell h4 {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.report-shell table,
+.report-shell figure,
+.report-shell pre,
+.report-shell blockquote,
+.report-shell tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.report-table th,
+.report-table td {
+  border: 1px solid var(--rule);
+}
+
+.report-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--surface-muted) 42%, transparent);
+}
+
+.report-shell .report-mismatch {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+@media print {
+  html,
+  body {
+    background-color: var(--paper) !important;
+    background-image: none !important;
+  }
+
+  .report-shell {
+    min-height: 0;
+    background-color: var(--paper);
+  }
+
+  .report-document {
+    max-width: none !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .report-cover {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .report-artifact {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin-top: 0;
+    padding: 0;
+  }
+
+  .report-shell .report-table-scroll {
+    overflow: visible;
+  }
+
+  .report-shell .draft-mermaid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-shell .draft-mermaid-canvas {
+    overflow: visible;
+  }
+
+  .report-shell .draft-mermaid-canvas svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .report-shell .draft-mermaid-details {
+    display: none;
+  }
+
+  .report-shell .draft-mermaid-error + .draft-mermaid-source-label,
+  .report-shell .draft-mermaid-error ~ .draft-mermaid-source {
+    display: block;
+  }
+
+  .report-shell a {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+}
