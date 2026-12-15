@@ -202,8 +202,8 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       setGuard(null);
       return;
     }
-    setGuard((proceed) => {
-      confirmDiscard(proceed, "leaving for the dashboard");
+    setGuard((proceed, description = "leaving for the dashboard") => {
+      confirmDiscard(proceed, description);
     });
     return () => setGuard(null);
     // confirmDiscard reads the latest editorDirty/pendingDiscard values from
