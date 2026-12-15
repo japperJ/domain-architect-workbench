@@ -33,10 +33,15 @@ import { DiscardChangesDialog } from "./DiscardChangesDialog";
 import { ExportMenu } from "./ExportMenu";
 import { Field, controlClasses } from "./Field";
 import { formatTimestamp, isAiFallbackOutcome, revisionSourceLabel } from "./format";
+import { useNavigationGuard } from "./navigationGuard";
 import { useNotice } from "./NoticeProvider";
 import { RegenerateDialog } from "./RegenerateDialog";
 import { RestoreRevisionDialog } from "./RestoreRevisionDialog";
 import { RevisionsPanel } from "./RevisionsPanel";
+import {
+  describeRevisionViewError,
+  type RevisionViewErrorState,
+} from "./revisionViewError";
 import { ErrorState, LoadingState } from "./states";
 import { Tabs } from "./Tabs";
 import { TaskOverview } from "./TaskOverview";
@@ -172,6 +177,7 @@ function BackToDashboard({ onNavigate }: { onNavigate?: (proceed: () => void) =>
 
 export function TaskWorkspace({ taskId }: { taskId: string }) {
   const { announce } = useNotice();
+  const { setGuard } = useNavigationGuard();
   const [state, setState] = useState<WorkspaceState>({ status: "loading" });
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -184,11 +190,15 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   const [savedNotice, setSavedNotice] = useState<SavedArtifactNotice | null>(null);
   const [copyNotice, setCopyNotice] = useState<CopyNotice | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [earlierRevision, setEarlierRevision] = useState<RevisionDetail | null>(null);
-  const [revisionViewError, setRevisionViewError] = useState<string | null>(null);
+  const [revisionViewError, setRevisionViewError] = useState<RevisionViewErrorState | null>(null);
   const [loadingRevisionNumber, setLoadingRevisionNumber] = useState<number | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<RevisionSummary | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const readOnlyBannerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -249,6 +259,14 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     selectedArtifact !== null &&
     isArtifactEditorDirty(editor, selectedArtifact.markdown);
 
+  // Focus the Markdown editor whenever it opens so keyboard users can type
+  // immediately after activating Edit.
+  useEffect(() => {
+    if (editor.artifactKey !== null) {
+      textareaRef.current?.focus();
+    }
+  }, [editor.artifactKey]);
+
   // Browser-native page-leave guard: active only while the editor holds unsaved text.
   useEffect(() => {
     if (!editorDirty) {
@@ -264,6 +282,22 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     };
   }, [editorDirty]);
 
+  // The header wordmark sits outside the workspace, so register the same
+  // unsaved-edit guard with the shared navigation guard while the editor is dirty.
+  useEffect(() => {
+    if (!editorDirty) {
+      setGuard(null);
+      return;
+    }
+    setGuard((proceed) => {
+      confirmDiscard(proceed, "leaving for the dashboard");
+    });
+    return () => setGuard(null);
+    // confirmDiscard reads the latest editorDirty/pendingDiscard values from
+    // this render; the dependencies below re-register whenever either changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorDirty, pendingDiscard, setGuard]);
+
   function retryLoad() {
     setState({ status: "loading" });
     setRefreshKey((current) => current + 1);
@@ -272,6 +306,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   function handleTierUpdated(updated: TaskDetail) {
     setState({ status: "ready", detail: updated });
     setExportNotice(null);
+    setExportError(null);
   }
 
   if (state.status === "loading") {
@@ -437,13 +472,13 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       setCopyNotice(null);
       setNavigatorOpen(false);
       announce(`Viewing Revision ${fetched.number} read-only.`);
+      // The View button disappears when the Output Pack opens the earlier
+      // Revision; move focus to the read-only banner so keyboard users land on it.
+      window.requestAnimationFrame(() => readOnlyBannerRef.current?.focus());
     } catch (error) {
-      const message =
-        error instanceof ApiClientError
-          ? error.message
-          : `Could not load Revision ${revision.number}. Check that the local server is running and try again.`;
-      setRevisionViewError(message);
-      announce(`Could not load Revision ${revision.number}. ${message}`);
+      // The Revisions panel shows this error in a role="alert" callout, which
+      // is the single announcement; do not duplicate it in the live region.
+      setRevisionViewError(describeRevisionViewError(error, revision.number));
     } finally {
       setLoadingRevisionNumber(null);
     }
@@ -471,6 +506,9 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       dispatchEditor({ type: "discard" });
       setSavedNotice(null);
       setCopyNotice(null);
+      // The Back to current button unmounts with the read-only banner; land focus
+      // on the Edit toggle of the restored current Output Pack.
+      window.requestAnimationFrame(() => editButtonRef.current?.focus());
       announce(`Returned to the current Revision (Revision ${latestRevision.number}).`);
     }, "returning to the current Revision");
   }
@@ -493,8 +531,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
         status: "copied",
         message,
       });
+      // The global live region is the single announcement; the visible
+      // confirmation below is a non-live echo so screen readers hear it once.
       announce(message);
     } catch {
+      // The visible role="alert" callout is the single announcement for failures.
       const message = `Could not copy Markdown for “${artifact.title}”. Select the Artifact text and copy it manually, or allow clipboard access in your browser.`;
       setCopyNotice({
         artifactKey: artifact.key,
@@ -502,7 +543,6 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
         status: "error",
         message,
       });
-      announce(message);
     }
   }
 
@@ -528,6 +568,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     setSavedNotice(null);
     setCopyNotice(null);
     setExportNotice(null);
+    setExportError(null);
     setRestoreTarget(null);
     setRegenerateOpen(false);
     setRevisionViewError(null);
@@ -549,6 +590,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     setSavedNotice(null);
     setCopyNotice(null);
     setExportNotice(null);
+    setExportError(null);
     setRestoreTarget(null);
     setRevisionViewError(null);
     dispatchEditor({ type: "discard" });
@@ -589,6 +631,8 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     }
     dispatchEditor({ type: "discard" });
     setSavedNotice(null);
+    // The Discard button disappears with the editor, so return focus to Edit.
+    editButtonRef.current?.focus();
     announce(
       editorDirty
         ? `Discarded unsaved changes. Showing Revision ${latestRevision.number} content.`
@@ -616,16 +660,23 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       setState({ status: "ready", detail: updated });
       setCopyNotice(null);
       setExportNotice(null);
+      setExportError(null);
       setSavedNotice({ artifactKey, revisionNumber: updated.latestRevisionNumber });
+      // Save closes the editor and removes the Save button; return focus to Edit
+      // once the re-render has re-enabled it. The global live region is the
+      // single announcement for the saved state.
+      window.requestAnimationFrame(() => editButtonRef.current?.focus());
       announce(`Artifact edit saved as Revision ${updated.latestRevisionNumber}.`);
     } catch (error) {
+      // Inline errors (role="alert" callout or the described Markdown field)
+      // are the single announcements for a failed save.
       const mapped = mapArtifactSaveError(error);
       dispatchEditor({ type: "save_failed", error: mapped.error, fieldError: mapped.fieldError });
       if (mapped.fieldError) {
         textareaRef.current?.focus();
-        announce(mapped.fieldError);
       } else {
-        announce(mapped.error ?? "Could not save the Artifact edit.");
+        // Keep keyboard users on the re-enabled Save button so they can retry.
+        window.requestAnimationFrame(() => saveButtonRef.current?.focus());
       }
     }
   }
@@ -664,7 +715,14 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               <ExportMenu
                 detail={detail}
                 disabled={editor.status === "saving"}
-                onExported={setExportNotice}
+                onExported={(message) => {
+                  setExportError(null);
+                  setExportNotice(message);
+                }}
+                onExportFailed={(message) => {
+                  setExportNotice(null);
+                  setExportError(message);
+                }}
               />
               <Button
                 variant="primary"
@@ -711,6 +769,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               </svg>
               <span>{exportNotice}</span>
             </p>
+          ) : null}
+          {exportError ? (
+            <Callout tone="error" role="alert" className="mt-3">
+              {exportError}
+            </Callout>
           ) : null}
         </div>
 
@@ -793,6 +856,14 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
             onRestore={requestRestore}
             loadingRevisionNumber={loadingRevisionNumber}
             error={revisionViewError}
+            onRetryView={(revisionNumber) => {
+              const revision = detail.revisions.find(
+                (entry) => entry.number === revisionNumber,
+              );
+              if (revision) {
+                void loadRevisionForViewing(revision);
+              }
+            }}
           />
         </div>
       ) : (
@@ -851,8 +922,10 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
 
           {isViewingEarlier && earlierRevision ? (
             <section
+              ref={readOnlyBannerRef}
+              tabIndex={-1}
               aria-label="Read-only Revision"
-              className="flex flex-col gap-3 rounded-md border border-caution-rule bg-caution-surface px-4 py-3 text-sm leading-relaxed text-caution sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-md border border-caution-rule bg-caution-surface px-4 py-3 text-sm leading-relaxed text-caution focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <p className="font-semibold">
@@ -930,6 +1003,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
+                  ref={editButtonRef}
                   variant="secondary"
                   size="sm"
                   aria-pressed={isEditing}
@@ -954,6 +1028,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
                       Discard
                     </Button>
                     <Button
+                      ref={saveButtonRef}
                       variant="primary"
                       size="sm"
                       onClick={() => void saveEditor()}
@@ -989,8 +1064,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               {visibleCopyNotice ? (
                 visibleCopyNotice.status === "copied" ? (
                   <p
-                    aria-live="polite"
-                    aria-atomic="true"
+                    role="note"
                     className="mb-6 rounded-md border border-success/40 bg-success-surface px-4 py-3 text-sm leading-relaxed text-success"
                   >
                     {visibleCopyNotice.message}
@@ -1003,7 +1077,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               ) : null}
 
               {savedNoticeVisible ? (
-                <Callout tone="success" role="status" className="mb-6">
+                <Callout tone="success" role="note" className="mb-6">
                   Artifact saved as{" "}
                   <strong className="font-semibold">Revision {savedNotice.revisionNumber}</strong>.
                   The Output Pack now shows the saved content.

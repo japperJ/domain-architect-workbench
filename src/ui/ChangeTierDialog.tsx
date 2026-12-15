@@ -151,16 +151,14 @@ export function ChangeTierDialog({
           } else if (nextFieldErrors.justification) {
             justificationRef.current?.focus();
           }
-          announce(`The Tier change was rejected. ${error.message}`);
         } else {
+          // The in-dialog alert is the single announcement for this failure.
           setGeneralError(error.message);
-          announce(`Could not save the Tier change. ${error.message}`);
         }
       } else {
-        const message =
-          "Could not save the Tier change. Check that the local server is running and try again.";
-        setGeneralError(message);
-        announce(message);
+        setGeneralError(
+          "Could not save the Tier change. Check that the local server is running and try again.",
+        );
       }
     }
   }
@@ -172,6 +170,8 @@ export function ChangeTierDialog({
       titleId="change-tier-dialog-title"
       describedById="change-tier-dialog-description"
       initialFocusRef={selectRef}
+      dismissible={!submitting}
+      busy={submitting}
       className="sm:max-w-lg"
     >
       <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-4">

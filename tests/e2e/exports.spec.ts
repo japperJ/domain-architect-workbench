@@ -315,7 +315,7 @@ test.describe("Exports", () => {
     await editor.fill(editedMarkdown);
     await pane.getByRole("button", { name: "Save changes" }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: "Artifact saved as Revision 2" }),
+      page.getByRole("note").filter({ hasText: "Artifact saved as Revision 2" }),
     ).toBeVisible();
 
     await page.getByRole("tab", { name: "Revisions" }).click();

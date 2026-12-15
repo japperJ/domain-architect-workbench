@@ -664,7 +664,9 @@ test.describe("Copy Markdown", () => {
     await pane(page).getByRole("button", { name: "Copy Markdown" }).click();
     const currentConfirmation = pane(page).getByText(/Copied Markdown/i);
     await expect(currentConfirmation).toBeVisible();
-    await expect(currentConfirmation).toHaveAttribute("aria-live", "polite");
+    // The visible confirmation is a non-live echo; the global live region announces the copy once.
+    await expect(currentConfirmation).toHaveAttribute("role", "note");
+    await expect(currentConfirmation).not.toHaveAttribute("aria-live");
     await expect(currentConfirmation).toContainText("Revision 2");
     await expect(liveAnnouncement(page)).toContainText("Copied Markdown");
     await expect(liveAnnouncement(page)).toContainText("Revision 2");
@@ -690,8 +692,11 @@ test.describe("Copy Markdown", () => {
     await pane(page).getByRole("button", { name: "Copy Markdown" }).click();
     const earlierConfirmation = pane(page).getByText(/Copied Markdown/i);
     await expect(earlierConfirmation).toBeVisible();
-    await expect(earlierConfirmation).toHaveAttribute("aria-live", "polite");
+    await expect(earlierConfirmation).toHaveAttribute("role", "note");
+    await expect(earlierConfirmation).not.toHaveAttribute("aria-live");
     await expect(earlierConfirmation).toContainText("Revision 1");
+    await expect(liveAnnouncement(page)).toContainText("Copied Markdown");
+    await expect(liveAnnouncement(page)).toContainText("Revision 1");
     const copiedEarlier = await page.evaluate(() => navigator.clipboard.readText());
     expect(copiedEarlier).toBe(revisionOne.artifacts[0].markdown);
 

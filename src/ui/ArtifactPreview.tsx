@@ -1,9 +1,10 @@
 "use client";
 
-import { isValidElement, type ReactNode } from "react";
+import { Component, isValidElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { Callout } from "./Callout";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 function textContent(node: ReactNode): string {
@@ -47,7 +48,12 @@ const components: Components = {
   table({ node, ...props }) {
     void node;
     return (
-      <div className="my-5 overflow-x-auto">
+      <div
+        className="my-5 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        role="region"
+        aria-label="Table (scroll horizontally to view all columns)"
+        tabIndex={0}
+      >
         <table {...props} />
       </div>
     );
@@ -58,12 +64,58 @@ const components: Components = {
   },
 };
 
+/**
+ * Last-resort guard for the Markdown preview. Mermaid failures are already
+ * handled inside MermaidDiagram; this boundary keeps an unexpected Markdown
+ * render failure from taking down the workspace and shows the source instead.
+ */
+class PreviewErrorBoundary extends Component<
+  { markdown: string; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidUpdate(previous: { markdown: string }): void {
+    if (this.state.failed && previous.markdown !== this.props.markdown) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render(): ReactNode {
+    if (!this.state.failed) {
+      return this.props.children;
+    }
+    return (
+      <div className="space-y-4">
+        <Callout tone="error" role="alert">
+          <p className="font-semibold">This Artifact preview could not be rendered.</p>
+          <p className="mt-1">
+            The Markdown source is shown below. Correct the source, then preview or save again.
+          </p>
+        </Callout>
+        <pre
+          data-preview-source
+          className="max-h-96 overflow-auto rounded-md border border-rule bg-surface-muted p-4 font-mono text-[13px] leading-relaxed text-ink"
+        >
+          <code>{this.props.markdown}</code>
+        </pre>
+      </div>
+    );
+  }
+}
+
 export function ArtifactPreview({ markdown }: { markdown: string }) {
   return (
     <div className="draft-prose">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {markdown}
-      </ReactMarkdown>
+      <PreviewErrorBoundary markdown={markdown}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+          {markdown}
+        </ReactMarkdown>
+      </PreviewErrorBoundary>
     </div>
   );
 }

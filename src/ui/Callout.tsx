@@ -19,7 +19,7 @@ export function Callout({
   children,
 }: {
   tone?: CalloutTone;
-  role?: "alert" | "status";
+  role?: "alert" | "status" | "note";
   ariaLabel?: string;
   className?: string;
   children: ReactNode;

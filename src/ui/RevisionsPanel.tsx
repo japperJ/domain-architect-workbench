@@ -6,6 +6,7 @@ import type { RevisionSummary, TaskDetail } from "@/domain/types";
 import { Button } from "./Button";
 import { Callout } from "./Callout";
 import { aiOutcomeLabel, formatTimestamp, revisionSourceLabel } from "./format";
+import type { RevisionViewErrorState } from "./revisionViewError";
 import { TierBadge } from "./TierBadge";
 
 function MetaTerm({ children }: { children: ReactNode }) {
@@ -28,12 +29,14 @@ export function RevisionsPanel({
   onRestore,
   loadingRevisionNumber,
   error,
+  onRetryView,
 }: {
   detail: TaskDetail;
   onView(revision: RevisionSummary): void;
   onRestore(revision: RevisionSummary): void;
   loadingRevisionNumber: number | null;
-  error: string | null;
+  error: RevisionViewErrorState | null;
+  onRetryView(revisionNumber: number): void;
 }) {
   return (
     <section
@@ -60,8 +63,26 @@ export function RevisionsPanel({
 
       {error ? (
         <div className="px-5 pt-5 sm:px-6">
-          <Callout tone="error" role="alert">
-            {error}
+          <Callout
+            tone="error"
+            role="alert"
+            className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0">
+              <p className="font-semibold">{error.title}</p>
+              <p className="mt-1">{error.message}</p>
+            </div>
+            {error.retryable ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onRetryView(error.revisionNumber)}
+                disabled={loadingRevisionNumber !== null}
+                className="shrink-0 self-start sm:self-auto"
+              >
+                Try again
+              </Button>
+            ) : null}
           </Callout>
         </div>
       ) : null}

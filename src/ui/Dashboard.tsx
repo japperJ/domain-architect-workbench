@@ -11,7 +11,6 @@ import { buttonClasses } from "./Button";
 import { Callout } from "./Callout";
 import { formatTimestamp } from "./format";
 import { LoadExampleMenu } from "./LoadExampleMenu";
-import { useNotice } from "./NoticeProvider";
 import { ErrorState, LoadingState } from "./states";
 import { OverrideBadge, TierBadge } from "./TierBadge";
 
@@ -119,7 +118,6 @@ function EmptyState() {
 
 export function Dashboard() {
   const router = useRouter();
-  const { announce } = useNotice();
   const [state, setState] = useState<DashboardState>({ status: "loading" });
   const [refreshKey, setRefreshKey] = useState(0);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -174,9 +172,9 @@ export function Dashboard() {
         error instanceof ApiClientError
           ? error.message
           : "Could not load the Seed Example. Try again.";
+      // The visible role="alert" callout is the single announcement for this failure.
       setLoadingKey(null);
       setLoadError(message);
-      announce(`Could not load the Seed Example: ${message}`);
     }
   }
 

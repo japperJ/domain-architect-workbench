@@ -23,6 +23,17 @@ export function LoadExampleMenu({
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const menuId = useId();
   const isLoading = loadingKey !== null;
+  const wasLoadingRef = useRef(false);
+
+  // If loading a Seed Example fails, loadingKey returns to null while this
+  // component stays mounted; restore focus to the trigger instead of leaving
+  // keyboard users on the document body.
+  useEffect(() => {
+    if (wasLoadingRef.current && !isLoading && !disabled && !open) {
+      triggerRef.current?.focus();
+    }
+    wasLoadingRef.current = isLoading;
+  }, [isLoading, disabled, open]);
 
   const close = useCallback((returnFocus = false) => {
     setOpen(false);
@@ -82,7 +93,7 @@ export function LoadExampleMenu({
         disabled={disabled || isLoading || examples.length === 0}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={(event) => {
-          if (event.key === "ArrowDown" && !open) {
+          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !open) {
             event.preventDefault();
             setOpen(true);
           }
@@ -121,7 +132,7 @@ export function LoadExampleMenu({
           role="menu"
           aria-label="Load example"
           onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-1.5 shadow-xl"
+          className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-1.5 shadow-xl max-sm:fixed max-sm:inset-x-4 max-sm:top-20 max-sm:mt-0 max-sm:max-h-[calc(100dvh-6rem)] max-sm:w-auto max-sm:max-w-none max-sm:overflow-y-auto"
         >
           <p className="px-3 pb-1.5 pt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted">
             Seed Examples
@@ -136,7 +147,9 @@ export function LoadExampleMenu({
               role="menuitem"
               disabled={isLoading}
               onClick={() => {
-                close();
+                // Return focus to the trigger while loading so a failed load
+                // leaves keyboard users on the control they just used.
+                close(true);
                 onLoad(example.key);
               }}
               className="flex w-full flex-col gap-1.5 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:opacity-60"

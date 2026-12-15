@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -79,17 +80,27 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const storeTheme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  // A toggle click can land after hydration paints but before the store's
+  // passive subscription is registered. The override keeps the control and UI
+  // in sync immediately; it is ignored as soon as the store reports the change
+  // (or any external system/storage update).
+  const [override, setOverride] = useState<{ base: Theme; value: Theme } | null>(null);
+  const theme = override !== null && override.base === storeTheme ? override.value : storeTheme;
 
-  const setTheme = useCallback((next: Theme) => {
-    applyTheme(next);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // The chosen theme still applies for this page view when storage is unavailable.
-    }
-    notifyThemeChange();
-  }, []);
+  const setTheme = useCallback(
+    (next: Theme) => {
+      applyTheme(next);
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // The chosen theme still applies for this page view when storage is unavailable.
+      }
+      setOverride({ base: storeTheme, value: next });
+      notifyThemeChange();
+    },
+    [storeTheme],
+  );
 
   const toggleTheme = useCallback(() => {
     setTheme(theme === "dark" ? "light" : "dark");

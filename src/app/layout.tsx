@@ -9,6 +9,7 @@ import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 import "./globals.css";
 
 import { AppHeader } from "@/ui/AppHeader";
+import { NavigationGuardProvider } from "@/ui/navigationGuard";
 import { NoticeProvider } from "@/ui/NoticeProvider";
 import { ThemeProvider } from "@/ui/theme";
 import { THEME_INIT_SCRIPT } from "@/ui/theme-script";
@@ -37,12 +38,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="antialiased">
         <ThemeProvider>
-          <NoticeProvider>
-            <div className="flex min-h-screen flex-col">
-              <AppHeader />
-              <div className="flex-1">{children}</div>
-            </div>
-          </NoticeProvider>
+          <NavigationGuardProvider>
+            <NoticeProvider>
+              <div className="flex min-h-screen flex-col">
+                <AppHeader />
+                <div className="flex-1">{children}</div>
+              </div>
+            </NoticeProvider>
+          </NavigationGuardProvider>
         </ThemeProvider>
       </body>
     </html>

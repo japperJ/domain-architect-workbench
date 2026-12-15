@@ -9,7 +9,6 @@ import { Button } from "./Button";
 import { Callout } from "./Callout";
 import { Dialog } from "./Dialog";
 import { aiOutcomeLabel, formatTimestamp, revisionSourceLabel } from "./format";
-import { useNotice } from "./NoticeProvider";
 
 /** Maps a failed Restore response to an inline message. */
 export function mapRestoreError(error: unknown, revisionNumber: number): string {
@@ -36,7 +35,6 @@ export function RestoreRevisionDialog({
   onClose(): void;
   onRestored(updated: TaskDetail, sourceRevisionNumber: number): void;
 }) {
-  const { announce } = useNotice();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -66,10 +64,10 @@ export function RestoreRevisionDialog({
       onRestored(updated, revision.number);
       onClose();
     } catch (caught) {
-      const message = mapRestoreError(caught, revision.number);
+      // The in-dialog alert is the single announcement for this failure; do not
+      // duplicate it in the global live region.
       setSubmitting(false);
-      setError(message);
-      announce(`Could not restore Revision ${revision.number}. ${message}`);
+      setError(mapRestoreError(caught, revision.number));
     }
   }
 
@@ -80,6 +78,8 @@ export function RestoreRevisionDialog({
       titleId="restore-revision-dialog-title"
       describedById="restore-revision-dialog-description"
       initialFocusRef={cancelRef}
+      dismissible={!submitting}
+      busy={submitting}
       className="sm:max-w-lg"
     >
       <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-4">

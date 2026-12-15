@@ -5,31 +5,38 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import type { ExportFormat } from "@/domain/export";
 import { tierLabel } from "@/domain/tier";
 import type { TaskDetail } from "@/domain/types";
+import { ApiClientError } from "./api";
 import { Button } from "./Button";
-
-interface ExportAction {
-  format: ExportFormat;
-  label: string;
-  description: string;
-  confirmation: string;
-}
+import {
+  describeExportFailure,
+  exportRequestUrl,
+  fallbackExportFilename,
+  parseDownloadFilename,
+  type ExportAction,
+} from "./exportDownload";
 
 export function ExportMenu({
   detail,
   disabled = false,
   onExported,
+  onExportFailed,
 }: {
   detail: TaskDetail;
   disabled?: boolean;
   onExported(message: string): void;
+  onExportFailed(message: string): void;
 }) {
   const [open, setOpen] = useState(false);
+  const [busyFormat, setBusyFormat] = useState<ExportFormat | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const menuId = useId();
   const revision = detail.latestRevision;
   const artifactCount = revision.artifacts.length;
+  const busy = busyFormat !== null;
+  // Saving the Artifact editor disables Export; an open menu closes with it.
+  const menuOpen = open && !disabled;
 
   const actions: readonly ExportAction[] = [
     {
@@ -54,7 +61,7 @@ export function ExportMenu({
   }, []);
 
   useEffect(() => {
-    if (!open) {
+    if (!menuOpen) {
       return;
     }
     itemRefs.current.find((item) => item && !item.disabled)?.focus();
@@ -66,7 +73,7 @@ export function ExportMenu({
     }
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [open]);
+  }, [menuOpen]);
 
   function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const items = itemRefs.current.filter(
@@ -93,21 +100,69 @@ export function ExportMenu({
     }
   }
 
-  function startDownload(action: ExportAction) {
+  async function startDownload(action: ExportAction) {
+    if (busy) {
+      return;
+    }
     close(true);
-    onExported(
-      `Started ${action.confirmation} download for Revision ${revision.number} (${tierLabel(revision.packTier)} pack).`,
-    );
-    // A same-origin GET attachment download. The latest stored Revision is
-    // always exported, even while an earlier Revision or the editor is shown.
-    // A programmatic anchor keeps the download out of the router while the
-    // server's Content-Disposition filename remains authoritative.
-    const anchor = document.createElement("a");
-    anchor.href = `/api/tasks/${encodeURIComponent(detail.id)}/export?format=${action.format}`;
-    anchor.rel = "noopener";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
+    setBusyFormat(action.format);
+    try {
+      // Fetch first so a failed export stays inside the app with a visible,
+      // retryable error instead of navigating the tab to an error response.
+      // The latest stored Revision is always exported, even while an earlier
+      // Revision or the editor is shown.
+      const response = await fetch(exportRequestUrl(detail.id, action.format), {
+        cache: "no-store",
+        headers: { Accept: "*/*" },
+      });
+      if (!response.ok) {
+        let message = `The export request failed with status ${response.status}.`;
+        try {
+          const body: unknown = await response.json();
+          if (
+            body &&
+            typeof body === "object" &&
+            "message" in body &&
+            typeof (body as { message?: unknown }).message === "string"
+          ) {
+            message = (body as { message: string }).message;
+          }
+        } catch {
+          // Keep the status-based message when the error body is not JSON.
+        }
+        throw new ApiClientError(response.status, "EXPORT_FAILED", message);
+      }
+      const blob = await response.blob();
+      const filename = parseDownloadFilename(
+        response.headers.get("Content-Disposition"),
+        fallbackExportFilename(detail, action.format),
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.rel = "noopener";
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      onExported(
+        `Started ${action.confirmation} download for Revision ${revision.number} (${tierLabel(revision.packTier)} pack).`,
+      );
+    } catch (caught) {
+      onExportFailed(describeExportFailure(caught, action.format));
+    } finally {
+      setBusyFormat(null);
+      // The trigger is disabled while the export is prepared, which drops focus
+      // to the document body. Return focus to it once it is enabled again so
+      // keyboard users stay on the Export control for both confirmation and retry.
+      window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body) {
+          triggerRef.current?.focus();
+        }
+      });
+    }
   }
 
   return (
@@ -116,39 +171,61 @@ export function ExportMenu({
         ref={triggerRef}
         variant="secondary"
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
+        aria-busy={busy || undefined}
+        aria-disabled={busy || undefined}
         disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (busy) {
+            return;
+          }
+          setOpen((current) => !current);
+        }}
         onKeyDown={(event) => {
-          if (event.key === "ArrowDown" && !open) {
+          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !menuOpen) {
             event.preventDefault();
-            setOpen(true);
+            if (!busy) {
+              setOpen(true);
+            }
           }
         }}
+        className="aria-disabled:cursor-wait aria-disabled:opacity-70"
       >
-        Export
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 20 20"
-          className="h-3.5 w-3.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="m5 7.5 5 5 5-5" />
-        </svg>
+        {busy ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="draft-spinner h-3.5 w-3.5 rounded-full border-2 border-rule-strong border-t-primary"
+            />
+            {busyFormat === "zip" ? "Preparing ZIP…" : "Preparing Markdown…"}
+          </>
+        ) : (
+          <>
+            Export
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m5 7.5 5 5 5-5" />
+            </svg>
+          </>
+        )}
       </Button>
 
-      {open ? (
+      {menuOpen ? (
         <div
           id={menuId}
           role="menu"
           aria-label="Export latest Revision"
           onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 z-50 mt-2 w-96 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-1.5 shadow-xl"
+          className="absolute right-0 z-50 mt-2 w-96 max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-1.5 shadow-xl max-lg:fixed max-lg:inset-x-4 max-lg:top-20 max-lg:mt-0 max-lg:max-h-[calc(100dvh-6rem)] max-lg:w-auto max-lg:max-w-none max-lg:overflow-y-auto"
         >
           <div className="border-b border-rule px-3 pb-2.5 pt-2">
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted">
@@ -167,8 +244,8 @@ export function ExportMenu({
               }}
               type="button"
               role="menuitem"
-              disabled={disabled}
-              onClick={() => startDownload(action)}
+              disabled={disabled || busy}
+              onClick={() => void startDownload(action)}
               className="flex w-full flex-col gap-1 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:opacity-60"
             >
               <span className="font-serif text-[15px] font-medium leading-snug text-ink">

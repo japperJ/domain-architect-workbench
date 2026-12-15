@@ -5,12 +5,13 @@ import { cn } from "./cn";
 export interface FieldControlProps {
   id: string;
   "aria-invalid": true | undefined;
+  "aria-required": true | undefined;
   "aria-describedby": string | undefined;
 }
 
 export function controlClasses(hasError: boolean, extra?: string): string {
   return cn(
-    "w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/75 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+    "w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
     hasError ? "border-danger" : "border-rule-strong",
     extra,
   );
@@ -65,6 +66,7 @@ export function Field({
         {children({
           id,
           "aria-invalid": error ? true : undefined,
+          "aria-required": required ? true : undefined,
           "aria-describedby": describedBy,
         })}
       </div>
