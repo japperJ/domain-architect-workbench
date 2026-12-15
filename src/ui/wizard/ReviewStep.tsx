@@ -9,7 +9,12 @@ import { artifactGroupLabel } from "@/domain/types";
 import { Button } from "../Button";
 import { Callout } from "../Callout";
 import { OverrideBadge, TierBadge } from "../TierBadge";
-import { errorFieldLabel, type SizingSnapshot, type WizardDraft } from "./model";
+import {
+  errorFieldLabel,
+  type SizingSnapshot,
+  type WizardAiStatus,
+  type WizardDraft,
+} from "./model";
 
 function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -32,7 +37,10 @@ export interface ReviewStepProps {
   unrenderedErrors: Array<{ key: string; message: string }>;
   generalError: string | null;
   submitting: boolean;
+  aiStatus: WizardAiStatus;
+  aiTailoring: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  onAiTailoringChange(checked: boolean): void;
   onBack(): void;
   onCreate(): void;
 }
@@ -43,11 +51,16 @@ export function ReviewStep({
   unrenderedErrors,
   generalError,
   submitting,
+  aiStatus,
+  aiTailoring,
   headingRef,
+  onAiTailoringChange,
   onBack,
   onCreate,
 }: ReviewStepProps) {
   const artifacts = artifactsForTier(sizing.effectiveTier);
+  const aiAvailable = aiStatus.status === "ready" && aiStatus.available;
+  const aiModel = aiStatus.status === "ready" ? aiStatus.model : null;
   const desiredOutcome = draft.desiredOutcome.trim();
   const requester = draft.requester.trim();
   const constraints = draft.constraints.trim();
@@ -280,6 +293,72 @@ export function ReviewStep({
           </ol>
         </div>
       </section>
+
+      {aiAvailable ? (
+        <section
+          aria-labelledby="review-ai-heading"
+          className="min-w-0 rounded-lg border border-rule bg-surface shadow-[0_1px_0_var(--rule)]"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-rule bg-surface-muted/50 px-5 py-4">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-muted">
+                Generation option
+              </p>
+              <h3
+                id="review-ai-heading"
+                className="mt-1 font-serif text-xl font-semibold text-ink"
+              >
+                AI Tailoring
+              </h3>
+            </div>
+            <span className="inline-flex items-center rounded-full border border-rule-strong bg-surface px-3 py-1 font-mono text-[11px] font-medium text-ink">
+              Optional
+            </span>
+          </div>
+          <div className="px-5 py-5">
+            <label className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                checked={aiTailoring}
+                onChange={(event) => onAiTailoringChange(event.target.checked)}
+                disabled={submitting}
+                aria-labelledby="review-ai-tailoring-label"
+                aria-describedby="review-ai-tailoring-hint"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              />
+              <span className="min-w-0">
+                <span
+                  id="review-ai-tailoring-label"
+                  className="block text-sm font-medium text-ink"
+                >
+                  Use AI Tailoring for Revision 1
+                </span>
+                <span
+                  id="review-ai-tailoring-hint"
+                  className="mt-1 block text-sm leading-relaxed text-ink-muted"
+                >
+                  Unchecked by default. When checked, each Artifact&apos;s narrative content is
+                  enriched by the AI Provider model{" "}
+                  <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink ring-1 ring-rule">
+                    {aiModel}
+                  </code>
+                  . Artifact keys, titles, required headings, and catalog order are validated and
+                  preserved; any failed Artifact falls back to deterministic content, so the Task is
+                  always created with a complete Output Pack. Scoring, the Tier Recommendation, and
+                  the effective Tier are never changed by AI Tailoring. AI Tailoring can take longer
+                  than a deterministic Generation.
+                </span>
+              </span>
+            </label>
+            <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+              Revision 1 will be created with source Generated.{" "}
+              {aiTailoring
+                ? `Every Artifact that passes Structure Validation keeps its tailored narrative; failed Artifacts use the deterministic Markdown.`
+                : "The complete Deterministic Pack is generated without calling the AI Provider."}
+            </p>
+          </div>
+        </section>
+      ) : null}
 
       <div className="flex flex-col-reverse gap-3 border-t border-rule pt-5 sm:flex-row sm:items-center sm:justify-between">
         <Button
