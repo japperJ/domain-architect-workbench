@@ -4,16 +4,20 @@ import {
   listSeedExampleSummaries,
   type SeedExampleSummary,
 } from "@/domain/examples";
-import type { TierOverride, TierOverrideInput } from "@/domain/tier";
+import {
+  planTierChange,
+  type TierOverride,
+  type TierOverrideInput,
+} from "@/domain/tier";
 import {
   notRequestedAiTailoring,
   type Intake,
   type TaskDetail,
   type TaskSummary,
 } from "@/domain/types";
-import { aiUnavailableError, notFoundError } from "./errors";
+import { aiUnavailableError, notFoundError, validationError } from "./errors";
 import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from "./ports";
-import { parseCreateTaskInput } from "./requests";
+import { parseCreateTaskInput, parseTierChangeInput } from "./requests";
 
 export interface WorkbenchServiceDependencies {
   repository: TaskRepository;
@@ -27,6 +31,7 @@ export interface WorkbenchServices {
   createTask(input: unknown): Promise<TaskDetail>;
   listTasks(): Promise<TaskSummary[]>;
   getTaskDetail(taskId: string): Promise<TaskDetail>;
+  changeTier(taskId: string, input: unknown): Promise<TaskDetail>;
 }
 
 const systemClock: Clock = {
@@ -182,11 +187,81 @@ export function createWorkbenchServices(
     return repository.listTaskSummaries();
   }
 
+  async function changeTier(taskId: string, input: unknown): Promise<TaskDetail> {
+    const parsed = parseTierChangeInput(input);
+
+    repository.runInTransaction(() => {
+      const task = repository.getTask(taskId);
+      if (!task) {
+        throw notFoundError(`Task "${taskId}" was not found.`);
+      }
+
+      const plan = planTierChange(
+        {
+          effectiveTier: task.effectiveTier,
+          tierRecommendation: task.tierRecommendation,
+          tierOverride: task.tierOverride,
+        },
+        parsed,
+      );
+
+      if (plan.kind === "invalid") {
+        throw validationError("The Tier change contains invalid or missing fields.", plan.fields);
+      }
+      if (plan.kind === "noop") {
+        return;
+      }
+
+      // Only real changes consume clock time and touch the Task / Audit Trail.
+      const timestamp = clock.now();
+      if (plan.kind === "clear") {
+        repository.updateTaskTier(taskId, {
+          tierOverride: null,
+          effectiveTier: plan.toTier,
+          updatedAt: timestamp,
+        });
+        repository.insertAuditEvent({
+          taskId,
+          type: "tier_override_cleared",
+          timestamp,
+          revisionNumber: null,
+          details: { fromTier: plan.fromTier, toTier: plan.toTier },
+        });
+        return;
+      }
+
+      const tierOverride: TierOverride = {
+        tier: plan.tier,
+        justification: plan.justification,
+        decidedAt: timestamp,
+      };
+      repository.updateTaskTier(taskId, {
+        tierOverride,
+        effectiveTier: plan.toTier,
+        updatedAt: timestamp,
+      });
+      repository.insertAuditEvent({
+        taskId,
+        type: "tier_overridden",
+        timestamp,
+        revisionNumber: null,
+        details: {
+          fromTier: plan.fromTier,
+          toTier: plan.toTier,
+          justification: plan.justification,
+        },
+      });
+    });
+
+    return getTaskDetail(taskId);
+  }
+
   return {
     listExamples,
     loadSeedExample,
     createTask,
     listTasks,
     getTaskDetail: async (taskId: string) => getTaskDetail(taskId),
+    changeTier,
   };
 }

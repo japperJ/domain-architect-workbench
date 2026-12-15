@@ -76,3 +76,60 @@ export function validateTierOverride(input: unknown, tierRecommendation: Tier): 
 
   return { ok: true, override: { tier: validTier, justification } };
 }
+
+export interface TierChangeState {
+  effectiveTier: Tier;
+  tierRecommendation: Tier;
+  tierOverride: TierOverride | null;
+}
+
+export interface TierChangeRequest {
+  tier: Tier;
+  justification?: string;
+}
+
+/**
+ * Decides what a post-creation Tier change does to the Task. Selecting the Tier
+ * Recommendation clears any Tier Override (or is a no-op when none exists);
+ * another Tier requires a non-whitespace justification; re-sending the current
+ * override state is a no-op.
+ */
+export type TierChangePlan =
+  | { kind: "noop" }
+  | { kind: "clear"; fromTier: Tier; toTier: Tier }
+  | { kind: "set"; fromTier: Tier; toTier: Tier; tier: Tier; justification: string }
+  | { kind: "invalid"; fields: Record<string, string> };
+
+export function planTierChange(state: TierChangeState, request: TierChangeRequest): TierChangePlan {
+  if (request.tier === state.tierRecommendation) {
+    if (state.tierOverride === null) {
+      return { kind: "noop" };
+    }
+    return { kind: "clear", fromTier: state.effectiveTier, toTier: state.tierRecommendation };
+  }
+
+  const validation = validateTierOverride(
+    { tier: request.tier, justification: request.justification },
+    state.tierRecommendation,
+  );
+  if (!validation.ok) {
+    return { kind: "invalid", fields: validation.fields };
+  }
+
+  const override = validation.override;
+  if (
+    state.tierOverride !== null &&
+    state.tierOverride.tier === override.tier &&
+    state.tierOverride.justification === override.justification
+  ) {
+    return { kind: "noop" };
+  }
+
+  return {
+    kind: "set",
+    fromTier: state.effectiveTier,
+    toTier: override.tier,
+    tier: override.tier,
+    justification: override.justification,
+  };
+}
