@@ -13,14 +13,21 @@ import {
   copyAiTailoringMetadata,
   notRequestedAiTailoring,
   type Intake,
+  type RevisionDetail,
   type TaskDetail,
   type TaskSummary,
 } from "@/domain/types";
-import { aiUnavailableError, notFoundError, validationError } from "./errors";
+import {
+  aiUnavailableError,
+  notFoundError,
+  revisionIsCurrentError,
+  validationError,
+} from "./errors";
 import type { Clock, IdSource, RevisionRecord, TaskRecord, TaskRepository } from "./ports";
 import {
   parseArtifactEditInput,
   parseCreateTaskInput,
+  parseRevisionNumber,
   parseTierChangeInput,
 } from "./requests";
 
@@ -38,6 +45,8 @@ export interface WorkbenchServices {
   getTaskDetail(taskId: string): Promise<TaskDetail>;
   changeTier(taskId: string, input: unknown): Promise<TaskDetail>;
   editArtifact(taskId: string, artifactKey: string, input: unknown): Promise<TaskDetail>;
+  getRevision(taskId: string, revisionNumber: unknown): Promise<RevisionDetail>;
+  restoreRevision(taskId: string, revisionNumber: unknown): Promise<TaskDetail>;
 }
 
 const systemClock: Clock = {
@@ -331,6 +340,91 @@ export function createWorkbenchServices(
     return getTaskDetail(taskId);
   }
 
+  /**
+   * Reads one Revision's full snapshot without mutating the Task or history.
+   * Unknown Tasks, unknown Revisions, and non-integer numbers are all 404.
+   */
+  async function getRevision(taskId: string, revisionNumber: unknown): Promise<RevisionDetail> {
+    const number = parseRevisionNumber(revisionNumber);
+    if (number === null) {
+      throw notFoundError(`Revision "${String(revisionNumber)}" was not found.`);
+    }
+    const task = repository.getTask(taskId);
+    if (!task) {
+      throw notFoundError(`Task "${taskId}" was not found.`);
+    }
+    const revision = repository.getRevisionWithArtifacts(taskId, number);
+    if (!revision) {
+      throw notFoundError(`Revision ${number} was not found for Task "${taskId}".`);
+    }
+    return revision;
+  }
+
+  /**
+   * Restores an earlier Revision by appending a new `restored` Revision that
+   * copies the source Revision's full Artifact snapshot, pack Tier, and AI
+   * Tailoring metadata verbatim. The Task's Intake, scoring, Tier Override, and
+   * effective Tier are left untouched, and earlier Revisions are never changed.
+   */
+  async function restoreRevision(
+    taskId: string,
+    revisionNumber: unknown,
+  ): Promise<TaskDetail> {
+    const number = parseRevisionNumber(revisionNumber);
+    if (number === null) {
+      throw notFoundError(`Revision "${String(revisionNumber)}" was not found.`);
+    }
+
+    repository.runInTransaction(() => {
+      const task = repository.getTask(taskId);
+      if (!task) {
+        throw notFoundError(`Task "${taskId}" was not found.`);
+      }
+      const sourceRevision = repository.getRevisionWithArtifacts(taskId, number);
+      if (!sourceRevision) {
+        throw notFoundError(`Revision ${number} was not found for Task "${taskId}".`);
+      }
+      const latestRevision = repository.getLatestRevisionWithArtifacts(taskId);
+      if (!latestRevision) {
+        throw new Error(`Task "${taskId}" has no Revision.`);
+      }
+      if (sourceRevision.number === latestRevision.number) {
+        throw revisionIsCurrentError();
+      }
+
+      // Only real Restores consume clock time and IDs.
+      const timestamp = clock.now();
+      const nextNumber = repository.getNextRevisionNumber(taskId);
+      const artifacts = sourceRevision.artifacts.map((artifact) => ({ ...artifact }));
+      const revision: RevisionRecord = {
+        id: ids.next(),
+        taskId,
+        number: nextNumber,
+        source: "restored",
+        baseRevisionNumber: sourceRevision.number,
+        packTier: sourceRevision.packTier,
+        createdAt: timestamp,
+        aiTailoring: copyAiTailoringMetadata(sourceRevision.aiTailoring),
+      };
+
+      repository.insertRevision(revision, artifacts);
+      repository.touchTaskUpdatedAt(taskId, timestamp);
+      repository.insertAuditEvent({
+        taskId,
+        type: "revision_restored",
+        timestamp,
+        revisionNumber: nextNumber,
+        details: {
+          sourceRevisionNumber: sourceRevision.number,
+          revisionNumber: nextNumber,
+          packTier: sourceRevision.packTier,
+        },
+      });
+    });
+
+    return getTaskDetail(taskId);
+  }
+
   return {
     listExamples,
     loadSeedExample,
@@ -339,5 +433,7 @@ export function createWorkbenchServices(
     getTaskDetail: async (taskId: string) => getTaskDetail(taskId),
     changeTier,
     editArtifact,
+    getRevision,
+    restoreRevision,
   };
 }
