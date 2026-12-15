@@ -1,4 +1,7 @@
+import { aiOutcomeLabel, revisionSourceLabel } from "@/domain/revisionLabels";
 import type { AiOutcome, RevisionSource } from "@/domain/types";
+
+export { aiOutcomeLabel, revisionSourceLabel };
 
 const timestampFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -38,28 +41,6 @@ export function isRevisionSource(value: unknown): value is RevisionSource {
 
 export function isAiOutcome(value: unknown): value is AiOutcome {
   return typeof value === "string" && (AI_OUTCOMES as readonly string[]).includes(value);
-}
-
-const REVISION_SOURCE_LABELS: Record<RevisionSource, string> = {
-  generated: "Generated",
-  regenerated: "Regenerated",
-  edited: "Edited",
-  restored: "Restored",
-};
-
-const AI_OUTCOME_LABELS: Record<AiOutcome, string> = {
-  not_requested: "Not requested",
-  applied: "Applied",
-  partial_fallback: "Partially tailored with Fallback",
-  fallback: "Fallback to Deterministic Pack",
-};
-
-export function revisionSourceLabel(source: RevisionSource): string {
-  return REVISION_SOURCE_LABELS[source];
-}
-
-export function aiOutcomeLabel(outcome: AiOutcome): string {
-  return AI_OUTCOME_LABELS[outcome];
 }
 
 /** True when AI Tailoring was requested and at least one Artifact fell back. */

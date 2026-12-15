@@ -4,7 +4,10 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useLayoutEffect,
   useMemo,
+  useReducer,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -24,6 +27,7 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const listeners = new Set<() => void>();
 let storeVersion = 0;
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 function notifyThemeChange(): number {
   storeVersion += 1;
@@ -56,6 +60,14 @@ function getServerSnapshot(): Theme {
   return "light";
 }
 
+function systemTheme(): Theme {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function preferredTheme(): Theme {
+  return storedTheme() ?? systemTheme();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -69,7 +81,7 @@ function subscribe(listener: () => void): () => void {
 
   const handleStorage = (event: StorageEvent) => {
     if (event.key === THEME_STORAGE_KEY) {
-      applyTheme(storedTheme() ?? (mediaQuery.matches ? "dark" : "light"));
+      applyTheme(preferredTheme());
       notifyThemeChange();
     }
   };
@@ -83,17 +95,51 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const storeTheme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+function subscribeNothing(): () => void {
+  return () => undefined;
+}
+
+export function ThemeProvider({
+  children,
+  lockedTheme,
+}: {
+  children: ReactNode;
+  /** Pins the provider to one theme and ignores stored, system, and cross-tab changes. */
+  lockedTheme?: Theme;
+}) {
+  const storeTheme = useSyncExternalStore(
+    lockedTheme ? subscribeNothing : subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
   // A toggle click can land after hydration paints but before the store's
   // passive subscription is registered. The override keeps the control and UI
   // in sync immediately; it is ignored as soon as the store reports the change
   // (or any external system/storage update).
   const [override, setOverride] = useState<ThemeOverride | null>(null);
-  const theme = resolveTheme(override, storeTheme, storeVersion);
+  const theme = lockedTheme ?? resolveTheme(override, storeTheme, storeVersion);
+  const [, forceThemeSync] = useReducer((value: number) => value + 1, 0);
+
+  // Locking a route (the Task Report) must pin the DOM palette too, not just
+  // React context, so client-side transitions and Mermaid token reads stay
+  // light. Unlocking restores the stored or system theme for the next route.
+  useIsomorphicLayoutEffect(() => {
+    if (!lockedTheme) {
+      return;
+    }
+    applyTheme(lockedTheme);
+    return () => {
+      applyTheme(preferredTheme());
+      notifyThemeChange();
+      forceThemeSync();
+    };
+  }, [lockedTheme]);
 
   const setTheme = useCallback(
     (next: Theme) => {
+      if (lockedTheme) {
+        return;
+      }
       applyTheme(next);
       try {
         window.localStorage.setItem(THEME_STORAGE_KEY, next);
@@ -103,7 +149,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       const version = notifyThemeChange();
       setOverride({ base: storeTheme, value: next, version });
     },
-    [storeTheme],
+    [lockedTheme, storeTheme],
   );
 
   const toggleTheme = useCallback(() => {
