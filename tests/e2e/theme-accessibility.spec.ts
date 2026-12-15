@@ -165,10 +165,10 @@ test.describe("Theme completeness, system preference, and contrast", () => {
       await expectClean("dashboard load-example menu");
       await page.keyboard.press("Escape");
 
-      // New Task wizard: Request, Right-size (default and override), Review.
+      // New Task wizard: Intake, Right-size (default and override), Review.
       await page.goto("/tasks/new");
       await expect(page.getByRole("heading", { level: 1, name: "New Task" })).toBeVisible();
-      await expectClean("wizard request step");
+      await expectClean("wizard intake step");
       await page.getByLabel("Title", { exact: true }).fill("Contrast review Task");
       await page.getByLabel("Raw Request", { exact: true }).fill("Check every surface.");
       await page.getByRole("button", { name: "Continue to Right-size" }).click();

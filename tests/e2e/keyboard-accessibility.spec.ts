@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import { liveAnnouncement } from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
 const STANDARD_TITLE = "Expose real-time stock availability to partner marketplace API";
@@ -37,10 +38,6 @@ async function tabUntil(
   throw new Error(
     `Could not reach ${await target.evaluate((element) => element.outerHTML.slice(0, 120))} within ${max} Tab presses. Active: ${active}`,
   );
-}
-
-async function liveAnnouncement(page: Page): Promise<Locator> {
-  return page.locator('[role="status"][aria-live="polite"]').first();
 }
 
 async function loadSeed(
@@ -183,7 +180,7 @@ test.describe("Keyboard-only core workflows", () => {
     await page.keyboard.type("Local reversible copy change.");
     await expect(summary).toContainText("Quick Change");
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Back to Request" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Back to Intake" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Continue to Review" })).toBeFocused();
     await page.keyboard.press("Enter");

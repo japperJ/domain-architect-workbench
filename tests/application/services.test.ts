@@ -388,4 +388,37 @@ describe("SQLite database setup", () => {
     const detail = await secondReopen.services.getTaskDetail(created.id);
     expect(detail.latestRevision.artifacts).toHaveLength(8);
   });
+
+  it("keeps connection PRAGMAs outside schema transactions and applies the schema once per open", () => {
+    const db = openDatabase(temp.dbPath);
+    try {
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+      expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+      const before = db
+        .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")
+        .get() as { count: number };
+      expect(Number(before.count)).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
+
+    const reopened = openDatabase(temp.dbPath);
+    try {
+      expect(reopened.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+      expect(reopened.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+      const schema = reopened
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all() as Array<{ name: string }>;
+      expect(schema.map((row) => row.name)).toEqual([
+        "audit_events",
+        "revision_artifacts",
+        "revisions",
+        "tasks",
+      ]);
+    } finally {
+      reopened.close();
+    }
+  });
 });

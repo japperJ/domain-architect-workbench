@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { resetE2eDatabase } from "./support/database";
+import { escapeRegExp, loadSeedFromMenu } from "./support/workspace";
 
 const FULL_CATALOG = [
   { position: 1, key: "task-brief", title: "Task Brief", group: "Core" },
@@ -67,18 +68,6 @@ const SEEDS = [
   },
 ] as const;
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-async function loadSeedFromMenu(page: Page, seed: (typeof SEEDS)[number]): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(escapeRegExp(seed.title)) }).click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: seed.title })).toBeVisible();
-}
-
 const diagramArtifacts = [
   { key: "as-is-to-be", expectedDiagrams: 2 },
   { key: "context-map", expectedDiagrams: 1 },
@@ -119,7 +108,7 @@ test.describe("Seed Examples and cumulative Artifact Catalogs", () => {
     test(`loads ${seed.key}: ${seed.tierLabel} with ${seed.count} Artifacts grouped and ordered by the Artifact Catalog`, async ({
       page,
     }) => {
-      await loadSeedFromMenu(page, seed);
+      await loadSeedFromMenu(page, seed.title);
 
       await expect(page.getByText(seed.tierLabel, { exact: true }).first()).toBeVisible();
       await expect(page.getByText(`Pack Tier: ${seed.tierLabel}`)).toBeVisible();
@@ -173,7 +162,7 @@ test.describe("Seed Examples and cumulative Artifact Catalogs", () => {
     page,
   }) => {
     const major = SEEDS[2];
-    await loadSeedFromMenu(page, major);
+    await loadSeedFromMenu(page, major.title);
     const navigator = page.getByRole("navigation", { name: "Artifact navigator" });
     const pane = page.getByRole("region", { name: /Artifact/ });
     const lightSnapshots: Record<string, string[]> = {};

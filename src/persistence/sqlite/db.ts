@@ -12,20 +12,11 @@ export function normalizeDatabasePath(databasePath: string, cwd: string = proces
 }
 
 function applySchema(db: DatabaseSync): void {
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  withTransaction(db, () => {
     for (const statement of SCHEMA_STATEMENTS) {
       db.exec(statement);
     }
-    db.exec("COMMIT");
-  } catch (error) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      // Preserve the original schema failure.
-    }
-    throw error;
-  }
+  });
 }
 
 /**

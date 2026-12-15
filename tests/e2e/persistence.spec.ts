@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import { startDedicatedApp, type DedicatedApp } from "./support/dedicated-app";
+import { taskIdFromUrl } from "./support/workspace";
 
 const TASK_TITLE = "Restart-persistent delivery window Task";
 const SAVED_BRIEF = [
@@ -54,14 +55,6 @@ async function createTaskThroughUi(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Create Task" }).click();
   await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
   await expect(page.getByRole("heading", { level: 1, name: TASK_TITLE })).toBeVisible();
-}
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
 }
 
 async function fetchJson<T>(context: BrowserContext, url: string): Promise<T> {

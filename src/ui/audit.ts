@@ -1,6 +1,11 @@
 import { isTier, tierLabel } from "@/domain/tier";
 import type { AuditEvent, AuditEventType } from "@/domain/types";
-import { revisionSourceLabel } from "./format";
+import {
+  aiOutcomeLabel,
+  isAiOutcome,
+  isRevisionSource,
+  revisionSourceLabel,
+} from "./format";
 
 export interface AuditDetailLine {
   label?: string;
@@ -52,18 +57,14 @@ function fallbackDetails(details: Record<string, unknown>): AuditDetailLine[] {
 }
 
 function aiOutcomeText(value: unknown): string {
-  switch (value) {
-    case "not_requested":
-      return "Not requested";
-    case "applied":
-      return "Applied";
-    case "partial_fallback":
-      return "Partially tailored with Fallback";
-    case "fallback":
-      return "Fallback to Deterministic Pack";
-    default:
-      return asString(value) ?? "Unknown";
+  return isAiOutcome(value) ? aiOutcomeLabel(value) : (asString(value) ?? "Unknown");
+}
+
+function revisionSourceText(value: unknown): string | null {
+  if (isRevisionSource(value)) {
+    return revisionSourceLabel(value);
   }
+  return asString(value);
 }
 
 /**
@@ -98,11 +99,11 @@ export function auditEventDetails(event: AuditEvent): AuditDetailLine[] {
       const lines: AuditDetailLine[] = [];
       const revisionNumber = asNumber(details.revisionNumber) ?? event.revisionNumber;
       const packTier = tierText(details.packTier);
-      const source = asString(details.source);
+      const source = revisionSourceText(details.source);
       if (revisionNumber !== null) {
         const parts = [`Revision ${revisionNumber}`];
         if (packTier) parts.push(`Pack Tier: ${packTier}`);
-        if (source) parts.push(`Source: ${revisionSourceLabel(source)}`);
+        if (source) parts.push(`Source: ${source}`);
         lines.push({ text: parts.join(" · ") });
       }
       if (details.aiOutcome !== undefined) {

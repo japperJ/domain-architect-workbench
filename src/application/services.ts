@@ -26,6 +26,7 @@ import {
   aiUnavailableError,
   notFoundError,
   revisionIsCurrentError,
+  taskChangedError,
   validationError,
 } from "./errors";
 import type {
@@ -83,6 +84,48 @@ const systemClock: Clock = {
 const uuidSource: IdSource = {
   next: () => crypto.randomUUID(),
 };
+
+/** Bound on optimistic Regeneration retries when the Task changes mid-flight. */
+const MAX_REGENERATE_ATTEMPTS = 5;
+
+function intakeFromTask(task: TaskRecord): Intake {
+  return {
+    title: task.title,
+    rawRequest: task.rawRequest,
+    desiredOutcome: task.desiredOutcome,
+    requester: task.requester,
+    affectedSystems: [...task.affectedSystems],
+    constraints: task.constraints,
+    factorScores: { ...task.factorScores },
+  };
+}
+
+/**
+ * True when every Task field that determines the Deterministic Pack and the AI
+ * Tailoring prompt is unchanged between the snapshot used to build the pack and
+ * the Task read inside the write transaction.
+ */
+function taskSnapshotMatches(snapshot: TaskRecord, current: TaskRecord): boolean {
+  return (
+    snapshot.title === current.title &&
+    snapshot.rawRequest === current.rawRequest &&
+    snapshot.desiredOutcome === current.desiredOutcome &&
+    snapshot.requester === current.requester &&
+    snapshot.constraints === current.constraints &&
+    snapshot.effectiveTier === current.effectiveTier &&
+    snapshot.tierRecommendation === current.tierRecommendation &&
+    snapshot.totalScore === current.totalScore &&
+    snapshot.affectedSystems.length === current.affectedSystems.length &&
+    snapshot.affectedSystems.every((entry, index) => entry === current.affectedSystems[index]) &&
+    (Object.keys(snapshot.factorScores) as Array<keyof typeof snapshot.factorScores>).every(
+      (key) =>
+        snapshot.factorScores[key] === current.factorScores[key] &&
+        key in current.factorScores,
+    ) &&
+    snapshot.tierOverride?.tier === current.tierOverride?.tier &&
+    snapshot.tierOverride?.justification === current.tierOverride?.justification
+  );
+}
 
 /**
  * Application services for the workbench: Task Intake, initial deterministic
@@ -375,79 +418,85 @@ export function createWorkbenchServices(
   async function regenerate(taskId: string, input: unknown = {}): Promise<TaskDetail> {
     const parsed = parseRegenerateInput(input);
 
-    const existingTask = repository.getTask(taskId);
-    if (!existingTask) {
-      throw notFoundError(`Task "${taskId}" was not found.`);
-    }
-    // The guard runs after body validation and Task lookup, before any clock,
-    // ID, database write, or AI Provider call.
-    if (parsed.aiTailoring && !aiAvailable) {
-      throw aiUnavailableError();
-    }
-
-    // Compute the Deterministic Pack and run AI Tailoring outside SQLite
-    // transactions; DatabaseSync is synchronous, so no await may occur inside.
-    const intake: Intake = {
-      title: existingTask.title,
-      rawRequest: existingTask.rawRequest,
-      desiredOutcome: existingTask.desiredOutcome,
-      requester: existingTask.requester,
-      affectedSystems: [...existingTask.affectedSystems],
-      constraints: existingTask.constraints,
-      factorScores: { ...existingTask.factorScores },
-    };
-    const ctx = createArtifactContext(intake, existingTask.tierOverride);
-    const deterministicPack = buildDeterministicPack(ctx);
-
-    let artifacts = deterministicPack;
-    let aiTailoring = notRequestedAiTailoring();
-    if (parsed.aiTailoring && aiConfig !== null && aiClient !== null) {
-      const tailored = await tailorPack({
-        pack: deterministicPack,
-        ctx,
-        client: aiClient,
-        model: aiConfig.model,
-      });
-      artifacts = tailored.artifacts;
-      aiTailoring = tailored.aiTailoring;
-    }
-
-    repository.runInTransaction(() => {
-      const task = repository.getTask(taskId);
-      if (!task) {
+    // Optimistic retry loop: build the Deterministic Pack and run AI Tailoring
+    // outside any transaction, then commit only when the Task snapshot still
+    // matches inside the synchronous write transaction. A concurrent Tier
+    // change re-runs the whole pipeline for the new effective Tier.
+    for (let attempt = 0; attempt < MAX_REGENERATE_ATTEMPTS; attempt += 1) {
+      const existingTask = repository.getTask(taskId);
+      if (!existingTask) {
         throw notFoundError(`Task "${taskId}" was not found.`);
       }
+      // The guard runs after body validation and Task lookup, before any clock,
+      // ID, database write, or AI Provider call.
+      if (parsed.aiTailoring && !aiAvailable) {
+        throw aiUnavailableError();
+      }
 
-      const timestamp = clock.now();
-      const number = repository.getNextRevisionNumber(taskId);
-      const revision: RevisionRecord = {
-        id: ids.next(),
-        taskId,
-        number,
-        source: "regenerated",
-        baseRevisionNumber: null,
-        packTier: ctx.effectiveTier,
-        createdAt: timestamp,
-        aiTailoring,
-      };
+      const intake = intakeFromTask(existingTask);
+      const ctx = createArtifactContext(intake, existingTask.tierOverride);
+      const deterministicPack = buildDeterministicPack(ctx);
 
-      repository.insertRevision(revision, artifacts);
-      repository.touchTaskUpdatedAt(taskId, timestamp);
-      repository.insertAuditEvent({
-        taskId,
-        type: "pack_generated",
-        timestamp,
-        revisionNumber: number,
-        details: {
-          revisionNumber: number,
-          packTier: ctx.effectiveTier,
+      let artifacts = deterministicPack;
+      let aiTailoring = notRequestedAiTailoring();
+      if (parsed.aiTailoring && aiConfig !== null && aiClient !== null) {
+        const tailored = await tailorPack({
+          pack: deterministicPack,
+          ctx,
+          client: aiClient,
+          model: aiConfig.model,
+        });
+        artifacts = tailored.artifacts;
+        aiTailoring = tailored.aiTailoring;
+      }
+
+      const committed = repository.runInTransaction(() => {
+        const task = repository.getTask(taskId);
+        if (!task) {
+          throw notFoundError(`Task "${taskId}" was not found.`);
+        }
+        if (!taskSnapshotMatches(existingTask, task)) {
+          return false;
+        }
+
+        const timestamp = clock.now();
+        const number = repository.getNextRevisionNumber(taskId);
+        const revision: RevisionRecord = {
+          id: ids.next(),
+          taskId,
+          number,
           source: "regenerated",
-          aiOutcome: revision.aiTailoring.outcome,
-        },
-      });
-    });
+          baseRevisionNumber: null,
+          packTier: ctx.effectiveTier,
+          createdAt: timestamp,
+          aiTailoring,
+        };
 
-    return getTaskDetail(taskId);
+        repository.insertRevision(revision, artifacts);
+        repository.touchTaskUpdatedAt(taskId, timestamp);
+        repository.insertAuditEvent({
+          taskId,
+          type: "pack_generated",
+          timestamp,
+          revisionNumber: number,
+          details: {
+            revisionNumber: number,
+            packTier: ctx.effectiveTier,
+            source: "regenerated",
+            aiOutcome: revision.aiTailoring.outcome,
+          },
+        });
+        return true;
+      });
+
+      if (committed) {
+        return getTaskDetail(taskId);
+      }
+    }
+
+    throw taskChangedError(
+      "The Task changed while the Output Pack was being regenerated. Try again.",
+    );
   }
 
   /**

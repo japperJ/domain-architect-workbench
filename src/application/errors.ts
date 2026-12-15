@@ -3,6 +3,7 @@ export type ApiErrorCode =
   | "NOT_FOUND"
   | "AI_UNAVAILABLE"
   | "REVISION_IS_CURRENT"
+  | "TASK_CHANGED"
   | "METHOD_NOT_ALLOWED"
   | "INTERNAL_ERROR";
 
@@ -47,4 +48,10 @@ export function revisionIsCurrentError(
 
 export function methodNotAllowedError(allowed: readonly string[]): ApiError {
   return new ApiError(405, "METHOD_NOT_ALLOWED", `Method not allowed. Use ${allowed.join(", ")}.`);
+}
+
+export function taskChangedError(
+  message = "The Task changed while it was being processed. Try again.",
+): ApiError {
+  return new ApiError(409, "TASK_CHANGED", message);
 }

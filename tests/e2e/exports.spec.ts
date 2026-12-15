@@ -4,6 +4,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { strFromU8, unzipSync } from "fflate";
 
 import { resetE2eDatabase } from "./support/database";
+import { loadSeedFromMenu, taskIdFromUrl } from "./support/workspace";
 
 const QUICK_TITLE = "Add delivery-window to click-and-collect confirmation email";
 const QUICK_SLUG = "add-delivery-window-to-click-and-collect-confirm";
@@ -85,26 +86,6 @@ interface TaskDetailResponse {
   };
   revisions: Array<{ number: number; source: string }>;
   packTierMismatch: boolean;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-async function loadSeedFromMenu(page: Page, title: string): Promise<void> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Load example" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(escapeRegExp(title)) }).click();
-  await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/i);
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-}
-
-function taskIdFromUrl(page: Page): string {
-  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
-  if (!id) {
-    throw new Error(`Could not read the Task id from ${page.url()}`);
-  }
-  return id;
 }
 
 async function fetchTask(

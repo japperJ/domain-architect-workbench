@@ -1,3 +1,4 @@
+import type { ArtifactSnapshot } from "@/domain/types";
 import { ApiClientError } from "./api";
 
 export interface ArtifactEditorState {
@@ -77,6 +78,37 @@ export function artifactEditorReducer(
 
 export function isArtifactEditorOpen(state: ArtifactEditorState, artifactKey: string): boolean {
   return state.artifactKey !== null && state.artifactKey === artifactKey;
+}
+
+export interface DisplayedCopyTarget {
+  markdown: string;
+  fromDraft: boolean;
+}
+
+/**
+ * Selects the exact Markdown Copy Markdown should write: the unsaved editor
+ * draft while editing the displayed Artifact, otherwise the displayed
+ * Revision's stored Artifact Markdown.
+ */
+export function resolveDisplayedCopyMarkdown(
+  artifact: Pick<ArtifactSnapshot, "key" | "markdown">,
+  editor: ArtifactEditorState,
+  isEditing: boolean,
+): DisplayedCopyTarget {
+  if (isEditing && editor.artifactKey === artifact.key) {
+    return { markdown: editor.draft, fromDraft: true };
+  }
+  return { markdown: artifact.markdown, fromDraft: false };
+}
+
+export function copyConfirmationMessage(
+  artifactTitle: string,
+  revisionNumber: number,
+  fromDraft: boolean,
+): string {
+  return fromDraft
+    ? `Copied Markdown for “${artifactTitle}” (unsaved draft for Revision ${revisionNumber}).`
+    : `Copied Markdown for “${artifactTitle}” (Revision ${revisionNumber}).`;
 }
 
 /** Unsaved changes exist when an open draft differs from the displayed Revision. */
