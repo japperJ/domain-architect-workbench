@@ -93,3 +93,7 @@ export function revisionItems(page: Page): Locator {
     .getByRole("list", { name: "Revision history" })
     .getByRole("listitem");
 }
+
+export function revisionComparison(page: Page): Locator {
+  return page.getByRole("region", { name: "Revision Comparison" });
+}

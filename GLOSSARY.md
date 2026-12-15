@@ -102,6 +102,10 @@ _Avoid_: Retry, failure mode
 An immutable, numbered snapshot of a Task's Output Pack, created by an initial Generation, Regeneration, Artifact edit, or Restore. Revisions are never overwritten or deleted.
 _Avoid_: Version, snapshot, iteration
 
+**Revision Comparison**:
+A read-only view of the cumulative net differences between a base Revision and a later target Revision of the same Task's Output Pack.
+_Avoid_: Version comparison, diff view, changelog
+
 **Regeneration**:
 Creating a new Revision from the Task's current Intake and effective Tier, optionally with AI Tailoring.
 _Avoid_: Re-run, refresh, regenerate

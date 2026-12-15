@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { RevisionSummary, TaskDetail } from "@/domain/types";
 import { Button } from "./Button";
@@ -27,17 +27,34 @@ export function RevisionsPanel({
   detail,
   onView,
   onRestore,
+  onCompare,
   loadingRevisionNumber,
   error,
   onRetryView,
+  focusCompareRevisionNumber = null,
+  onFocusCompareHandled,
 }: {
   detail: TaskDetail;
   onView(revision: RevisionSummary): void;
   onRestore(revision: RevisionSummary): void;
+  onCompare(revision: RevisionSummary): void;
   loadingRevisionNumber: number | null;
   error: RevisionViewErrorState | null;
   onRetryView(revisionNumber: number): void;
+  focusCompareRevisionNumber?: number | null;
+  onFocusCompareHandled?: () => void;
 }) {
+  const compareButtonRefs = useRef(new Map<number, HTMLButtonElement>());
+  const canCompare = detail.revisions.length >= 2;
+
+  useEffect(() => {
+    if (focusCompareRevisionNumber === null) {
+      return;
+    }
+    compareButtonRefs.current.get(focusCompareRevisionNumber)?.focus();
+    onFocusCompareHandled?.();
+  }, [focusCompareRevisionNumber, onFocusCompareHandled]);
+
   return (
     <section
       aria-labelledby="revisions-heading"
@@ -87,6 +104,15 @@ export function RevisionsPanel({
         </div>
       ) : null}
 
+      {!canCompare ? (
+        <p
+          id="compare-single-revision-help"
+          className="border-b border-rule bg-surface-muted/30 px-5 py-3 text-sm text-ink-muted sm:px-6"
+        >
+          Compare becomes available once this Task has at least two Revisions.
+        </p>
+      ) : null}
+
       <ol aria-label="Revision history" className="divide-y divide-rule">
         {detail.revisions.map((revision) => {
           const isCurrent = revision.number === detail.latestRevisionNumber;
@@ -124,6 +150,28 @@ export function RevisionsPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      ref={(element) => {
+                        if (element) {
+                          compareButtonRefs.current.set(revision.number, element);
+                        } else {
+                          compareButtonRefs.current.delete(revision.number);
+                        }
+                      }}
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onCompare(revision)}
+                      disabled={!canCompare || loadingRevisionNumber !== null}
+                      aria-label={`Compare Revision ${revision.number}`}
+                      aria-describedby={!canCompare ? "compare-single-revision-help" : undefined}
+                      title={
+                        canCompare
+                          ? undefined
+                          : "Compare requires at least two Revisions."
+                      }
+                    >
+                      Compare
+                    </Button>
                     <Button
                       variant="secondary"
                       size="sm"
