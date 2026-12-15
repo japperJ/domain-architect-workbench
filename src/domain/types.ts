@@ -55,6 +55,18 @@ export function notRequestedAiTailoring(): AiTailoringMetadata {
   };
 }
 
+/** Copies AI Tailoring metadata verbatim when a Revision carries it forward. */
+export function copyAiTailoringMetadata(metadata: AiTailoringMetadata): AiTailoringMetadata {
+  return {
+    requested: metadata.requested,
+    outcome: metadata.outcome,
+    model: metadata.model,
+    tailoredKeys: [...metadata.tailoredKeys],
+    fallenBackKeys: [...metadata.fallenBackKeys],
+    message: metadata.message,
+  };
+}
+
 export interface RevisionSummary {
   number: number;
   source: RevisionSource;

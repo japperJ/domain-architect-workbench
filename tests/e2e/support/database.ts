@@ -1,12 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import { SCHEMA_STATEMENTS } from "../../../src/persistence/sqlite/schema";
 
 /**
  * Test-only access to the temporary SQLite database started for the Playwright
- * run. Used to reset state between spec files and to append an edited Revision
- * fixture for the broken-Mermaid test; the app itself exposes no test endpoints.
+ * run, used to reset state between tests. The app itself exposes no test
+ * endpoints; Revisions and Audit Trail events are created through the real API.
  */
 export function e2eDatabasePath(): string {
   const databasePath = process.env.DAW_E2E_DATABASE_PATH;
@@ -63,118 +62,5 @@ export function resetE2eDatabase(): void {
       }
     }
     db.exec("PRAGMA foreign_keys = ON;");
-  });
-}
-
-interface LatestRevisionRow {
-  id: string;
-  number: number;
-  pack_tier: string;
-  ai_requested: number;
-  ai_outcome: string;
-  ai_model: string | null;
-  ai_tailored_keys: string;
-  ai_fallen_back_keys: string;
-  ai_message: string | null;
-}
-
-interface ArtifactRow {
-  position: number;
-  artifact_key: string;
-  title: string;
-  artifact_group: string;
-  markdown: string;
-}
-
-/**
- * Appends an edited Revision that replaces one Artifact's Markdown, mirroring
- * what the future edit use case writes. Returns the new Revision number.
- */
-export function appendEditedRevision(input: {
-  taskId: string;
-  artifactKey: string;
-  markdown: string;
-}): number {
-  return withE2eDatabase((db) => {
-    const latest = db
-      .prepare(
-        `SELECT id, number, pack_tier, ai_requested, ai_outcome, ai_model,
-                ai_tailored_keys, ai_fallen_back_keys, ai_message
-         FROM revisions WHERE task_id = ? ORDER BY number DESC LIMIT 1`,
-      )
-      .get(input.taskId) as unknown as LatestRevisionRow | undefined;
-    if (!latest) {
-      throw new Error(`Task ${input.taskId} has no Revision.`);
-    }
-    const artifacts = db
-      .prepare(
-        `SELECT position, artifact_key, title, artifact_group, markdown
-         FROM revision_artifacts WHERE revision_id = ? ORDER BY position ASC`,
-      )
-      .all(latest.id) as unknown as ArtifactRow[];
-    if (!artifacts.some((artifact) => artifact.artifact_key === input.artifactKey)) {
-      throw new Error(`Artifact ${input.artifactKey} is not in the latest Revision.`);
-    }
-
-    const nextNumber = Number(latest.number) + 1;
-    const revisionId = randomUUID();
-    const timestamp = new Date().toISOString();
-
-    db.exec("BEGIN IMMEDIATE;");
-    try {
-      db.prepare(
-        `INSERT INTO revisions (
-           id, task_id, number, source, base_revision_number, pack_tier, created_at,
-           ai_requested, ai_outcome, ai_model, ai_tailored_keys, ai_fallen_back_keys, ai_message
-         ) VALUES (?, ?, ?, 'edited', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        revisionId,
-        input.taskId,
-        nextNumber,
-        Number(latest.number),
-        latest.pack_tier,
-        timestamp,
-        latest.ai_requested,
-        latest.ai_outcome,
-        latest.ai_model,
-        latest.ai_tailored_keys,
-        latest.ai_fallen_back_keys,
-        latest.ai_message,
-      );
-      const insertArtifact = db.prepare(
-        `INSERT INTO revision_artifacts (
-           revision_id, position, artifact_key, title, artifact_group, markdown
-         ) VALUES (?, ?, ?, ?, ?, ?)`,
-      );
-      for (const artifact of artifacts) {
-        insertArtifact.run(
-          revisionId,
-          artifact.position,
-          artifact.artifact_key,
-          artifact.title,
-          artifact.artifact_group,
-          artifact.artifact_key === input.artifactKey ? input.markdown : artifact.markdown,
-        );
-      }
-      db.prepare(
-        `INSERT INTO audit_events (task_id, type, timestamp, revision_number, details)
-         VALUES (?, 'artifact_edited', ?, ?, ?)`,
-      ).run(
-        input.taskId,
-        timestamp,
-        nextNumber,
-        JSON.stringify({
-          artifactKey: input.artifactKey,
-          baseRevisionNumber: Number(latest.number),
-          revisionNumber: nextNumber,
-        }),
-      );
-      db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(timestamp, input.taskId);
-      db.exec("COMMIT;");
-    } catch (error) {
-      db.exec("ROLLBACK;");
-      throw error;
-    }
-    return nextNumber;
   });
 }
