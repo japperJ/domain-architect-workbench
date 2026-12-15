@@ -78,3 +78,37 @@ export function resetE2eDatabase(databasePath: string = e2eDatabasePath()): void
 export function resetAiE2eDatabase(): void {
   resetE2eDatabase(aiE2eDatabasePath());
 }
+
+export interface TaskMutationSnapshot {
+  revisions: number;
+  auditEvents: number;
+  updatedAt: string;
+}
+
+/**
+ * Read-only persistence snapshot for the Task Report's spec-mandated
+ * read-only/no-mutation checks, compared alongside public API verification.
+ * This is the single SQL helper for that purpose; tests themselves never issue
+ * internal SQL.
+ */
+export function readTaskMutationSnapshot(
+  taskId: string,
+  databasePath: string = e2eDatabasePath(),
+): TaskMutationSnapshot {
+  return withE2eDatabase(databasePath, (db) => {
+    const revisions = db
+      .prepare("SELECT COUNT(*) AS count FROM revisions WHERE task_id = ?")
+      .get(taskId) as { count: number };
+    const auditEvents = db
+      .prepare("SELECT COUNT(*) AS count FROM audit_events WHERE task_id = ?")
+      .get(taskId) as { count: number };
+    const task = db.prepare("SELECT updated_at FROM tasks WHERE id = ?").get(taskId) as {
+      updated_at: string;
+    };
+    return {
+      revisions: Number(revisions.count),
+      auditEvents: Number(auditEvents.count),
+      updatedAt: task.updated_at,
+    };
+  });
+}

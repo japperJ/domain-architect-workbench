@@ -16,21 +16,22 @@ import { ThemeProvider } from "./theme";
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-
-  if (isTaskReportPath(pathname)) {
-    return <ThemeProvider lockedTheme="light">{children}</ThemeProvider>;
-  }
+  const reportRoute = isTaskReportPath(pathname);
 
   return (
-    <ThemeProvider>
-      <NavigationGuardProvider>
-        <NoticeProvider>
-          <div className="flex min-h-screen flex-col">
-            <AppHeader />
-            <div className="flex-1">{children}</div>
-          </div>
-        </NoticeProvider>
-      </NavigationGuardProvider>
+    <ThemeProvider lockedTheme={reportRoute ? "light" : undefined}>
+      {reportRoute ? (
+        children
+      ) : (
+        <NavigationGuardProvider>
+          <NoticeProvider>
+            <div className="flex min-h-screen flex-col">
+              <AppHeader />
+              <div className="flex-1">{children}</div>
+            </div>
+          </NoticeProvider>
+        </NavigationGuardProvider>
+      )}
     </ThemeProvider>
   );
 }

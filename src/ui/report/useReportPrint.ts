@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
+import { parseMermaidStatus } from "../mermaidStatus";
 import { allMermaidDiagramsSettled } from "../taskReport";
 
 /**
@@ -33,7 +34,7 @@ export function useReportPrint(loadKey: string | null) {
 
     const diagramStatuses = () =>
       Array.from(root.querySelectorAll("[data-mermaid-diagram]")).map((element) =>
-        element.getAttribute("data-mermaid-status"),
+        parseMermaidStatus(element.getAttribute("data-mermaid-status")),
       );
 
     const schedulePrint = () => {

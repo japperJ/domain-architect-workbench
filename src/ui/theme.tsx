@@ -4,7 +4,10 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useLayoutEffect,
   useMemo,
+  useReducer,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -24,6 +27,7 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const listeners = new Set<() => void>();
 let storeVersion = 0;
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 function notifyThemeChange(): number {
   storeVersion += 1;
@@ -56,6 +60,14 @@ function getServerSnapshot(): Theme {
   return "light";
 }
 
+function systemTheme(): Theme {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function preferredTheme(): Theme {
+  return storedTheme() ?? systemTheme();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -69,7 +81,7 @@ function subscribe(listener: () => void): () => void {
 
   const handleStorage = (event: StorageEvent) => {
     if (event.key === THEME_STORAGE_KEY) {
-      applyTheme(storedTheme() ?? (mediaQuery.matches ? "dark" : "light"));
+      applyTheme(preferredTheme());
       notifyThemeChange();
     }
   };
@@ -106,6 +118,22 @@ export function ThemeProvider({
   // (or any external system/storage update).
   const [override, setOverride] = useState<ThemeOverride | null>(null);
   const theme = lockedTheme ?? resolveTheme(override, storeTheme, storeVersion);
+  const [, forceThemeSync] = useReducer((value: number) => value + 1, 0);
+
+  // Locking a route (the Task Report) must pin the DOM palette too, not just
+  // React context, so client-side transitions and Mermaid token reads stay
+  // light. Unlocking restores the stored or system theme for the next route.
+  useIsomorphicLayoutEffect(() => {
+    if (!lockedTheme) {
+      return;
+    }
+    applyTheme(lockedTheme);
+    return () => {
+      applyTheme(preferredTheme());
+      notifyThemeChange();
+      forceThemeSync();
+    };
+  }, [lockedTheme]);
 
   const setTheme = useCallback(
     (next: Theme) => {

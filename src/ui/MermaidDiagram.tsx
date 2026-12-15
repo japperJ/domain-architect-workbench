@@ -2,17 +2,20 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
+import type { MermaidStatus } from "./mermaidStatus";
 import { mermaidConfig, mermaidThemeVariables, readDocumentTokenReader } from "./mermaidTheme";
 import { useTheme } from "./theme";
 
+type SettledMermaidStatus = Exclude<MermaidStatus, "loading">;
+
 type RenderState =
-  | { key: string; status: "ready"; svg: string }
-  | { key: string; status: "error"; message: string };
+  | { key: string; status: Extract<SettledMermaidStatus, "ready">; svg: string }
+  | { key: string; status: Extract<SettledMermaidStatus, "error">; message: string };
 
 type DisplayState =
-  | { status: "loading" }
-  | { status: "ready"; svg: string }
-  | { status: "error"; message: string };
+  | { status: Extract<MermaidStatus, "loading"> }
+  | { status: Extract<SettledMermaidStatus, "ready">; svg: string }
+  | { status: Extract<SettledMermaidStatus, "error">; message: string };
 
 const ERROR_MESSAGE =
   "This Mermaid diagram could not be rendered. Check the diagram source for syntax errors.";

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { tierLabel } from "@/domain/tier";
+import { hasPackTierMismatch, tierLabel } from "@/domain/tier";
 import type { TaskDetail } from "@/domain/types";
 import { useAiStatus } from "./aiStatus";
 import { ApiClientError, apiFetch } from "./api";
@@ -45,7 +45,7 @@ export function RegenerateDialog({
 
   const latestRevision = detail.latestRevision;
   const nextRevisionNumber = detail.latestRevisionNumber + 1;
-  const packTierDiffers = latestRevision.packTier !== detail.effectiveTier;
+  const packTierDiffers = hasPackTierMismatch(detail.effectiveTier, latestRevision.packTier);
   const aiAvailable = aiStatus.status === "ready" && aiStatus.available;
   const aiModel = aiStatus.status === "ready" ? aiStatus.model : null;
   const aiRequested = aiAvailable && aiTailoring;

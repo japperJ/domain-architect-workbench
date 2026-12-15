@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { Button, buttonClasses } from "../Button";
 import { ErrorState, LoadingState } from "../states";
 import { reportDocumentTitle } from "../taskReport";
+import { ReportShell } from "./ReportShell";
 import { TaskReportDocument } from "./TaskReportDocument";
 import { useReportPrint } from "./useReportPrint";
 import { useTaskReport } from "./useTaskReport";
@@ -24,6 +25,8 @@ function BackToDashboard() {
 function ReportToolbar({ onPrint }: { onPrint: () => void }) {
   return (
     <div
+      role="toolbar"
+      aria-label="Task Report actions"
       data-report-toolbar
       className="report-toolbar sticky top-0 z-10 border-b border-rule bg-surface/95 backdrop-blur"
     >
@@ -55,49 +58,43 @@ export function TaskReport({ taskId }: { taskId: string }) {
 
   if (state.status === "loading") {
     return (
-      <div className="report-shell min-h-screen bg-paper text-ink" data-report-shell>
-        <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-          <LoadingState label="Loading Task Report…" />
-        </main>
-      </div>
+      <ReportShell layout="state">
+        <LoadingState label="Loading Task Report…" />
+      </ReportShell>
     );
   }
 
   if (state.status === "not-found") {
     return (
-      <div className="report-shell min-h-screen bg-paper text-ink" data-report-shell>
-        <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="rounded-lg border border-rule bg-surface p-8 sm:p-12">
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-muted">
-              Task Report
-            </p>
-            <h1 className="mt-3 font-serif text-3xl font-semibold text-ink">Task not found</h1>
-            <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-ink-muted">
-              No Task exists for this address. It may have been opened from an outdated link.
-            </p>
-            <Link href="/" className={buttonClasses("primary", "md", "mt-6")}>
-              Back to dashboard
-            </Link>
-          </div>
-        </main>
-      </div>
+      <ReportShell layout="state">
+        <div className="rounded-lg border border-rule bg-surface p-8 sm:p-12">
+          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-muted">
+            Task Report
+          </p>
+          <h1 className="mt-3 font-serif text-3xl font-semibold text-ink">Task not found</h1>
+          <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-ink-muted">
+            No Task exists for this address. It may have been opened from an outdated link.
+          </p>
+          <Link href="/" className={buttonClasses("primary", "md", "mt-6")}>
+            Back to dashboard
+          </Link>
+        </div>
+      </ReportShell>
     );
   }
 
   if (state.status === "error") {
     return (
-      <div className="report-shell min-h-screen bg-paper text-ink" data-report-shell>
-        <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="space-y-4">
-            <ErrorState
-              title="Could not load this Task Report"
-              message={state.message}
-              onRetry={retryLoad}
-            />
-            <BackToDashboard />
-          </div>
-        </main>
-      </div>
+      <ReportShell layout="state">
+        <div className="space-y-4">
+          <ErrorState
+            title="Could not load this Task Report"
+            message={state.message}
+            onRetry={retryLoad}
+          />
+          <BackToDashboard />
+        </div>
+      </ReportShell>
     );
   }
 

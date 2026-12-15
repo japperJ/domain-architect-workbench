@@ -20,7 +20,12 @@ import {
   describeTaskReportOpenFailure,
   taskReportOpenedMessage,
   taskReportPath,
+  type TaskReportOpenFailureReason,
 } from "./taskReport";
+
+type ExportMenuAction =
+  | ({ kind: "download" } & ExportAction)
+  | { kind: "task-report"; label: string; description: string };
 
 export function ExportMenu({
   detail,
@@ -45,18 +50,25 @@ export function ExportMenu({
   // Saving the Artifact editor disables Export; an open menu closes with it.
   const menuOpen = open && !disabled;
 
-  const actions: readonly ExportAction[] = [
+  const actions: readonly ExportMenuAction[] = [
     {
+      kind: "download",
       format: "zip",
       label: "Download ZIP",
       description: `ZIP archive with manifest.json and ${artifactCount} Markdown ${artifactCount === 1 ? "Artifact" : "Artifacts"}`,
       confirmation: "ZIP",
     },
     {
+      kind: "download",
       format: "markdown",
       label: "Download combined Markdown",
       description: `Single document with metadata and all ${artifactCount} ${artifactCount === 1 ? "Artifact" : "Artifacts"}`,
       confirmation: "combined Markdown",
+    },
+    {
+      kind: "task-report",
+      label: TASK_REPORT_ACTION_LABEL,
+      description: TASK_REPORT_ACTION_DESCRIPTION,
     },
   ];
 
@@ -115,7 +127,7 @@ export function ExportMenu({
     // Open synchronously from the click/keyboard activation so the browser
     // treats it as a user gesture and allows the new tab.
     let opened: Window | null = null;
-    let failureReason: "blocked" | "error" = "blocked";
+    let failureReason: TaskReportOpenFailureReason = "blocked";
     try {
       opened = window.open(taskReportPath(detail.id), "_blank");
     } catch {
@@ -274,14 +286,20 @@ export function ExportMenu({
           </div>
           {actions.map((action, index) => (
             <button
-              key={action.format}
+              key={action.kind === "task-report" ? "task-report" : action.format}
               ref={(node) => {
                 itemRefs.current[index] = node;
               }}
               type="button"
               role="menuitem"
               disabled={disabled || busy}
-              onClick={() => void startDownload(action)}
+              onClick={() => {
+                if (action.kind === "task-report") {
+                  openTaskReport();
+                } else {
+                  void startDownload(action);
+                }
+              }}
               className="flex w-full flex-col gap-1 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:opacity-60"
             >
               <span className="font-serif text-[15px] font-medium leading-snug text-ink">
@@ -292,23 +310,6 @@ export function ExportMenu({
               </span>
             </button>
           ))}
-          <button
-            ref={(node) => {
-              itemRefs.current[actions.length] = node;
-            }}
-            type="button"
-            role="menuitem"
-            disabled={disabled || busy}
-            onClick={openTaskReport}
-            className="flex w-full flex-col gap-1 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus disabled:opacity-60"
-          >
-            <span className="font-serif text-[15px] font-medium leading-snug text-ink">
-              {TASK_REPORT_ACTION_LABEL}
-            </span>
-            <span className="font-mono text-[10px] leading-relaxed text-ink-muted">
-              {TASK_REPORT_ACTION_DESCRIPTION}
-            </span>
-          </button>
         </div>
       ) : null}
     </div>

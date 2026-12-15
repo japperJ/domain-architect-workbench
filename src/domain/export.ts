@@ -1,9 +1,9 @@
 import { strToU8, zipSync } from "fflate";
 
+import { aiOutcomeLabel, revisionSourceLabel } from "./revisionLabels";
 import { MAX_TOTAL_SCORE, SCORING_FACTORS, type FactorKey, type FactorScores } from "./scoring";
-import { tierLabel, type Tier, type TierOverride } from "./tier";
+import { hasPackTierMismatch, tierLabel, type Tier, type TierOverride } from "./tier";
 import type {
-  AiOutcome,
   AiTailoringMetadata,
   ArtifactGroup,
   ArtifactSnapshot,
@@ -36,6 +36,13 @@ export function slugifyTaskTitle(title: string): string {
 /** Export file name for one Artifact: catalog position padded to two digits plus its key. */
 export function artifactFilename(artifact: { position: number; key: string }): string {
   return `${String(artifact.position).padStart(2, "0")}-${artifact.key}.md`;
+}
+
+/** The subset of Task detail shared by export naming and the Task Report title. */
+export interface ExportFilenameDetail {
+  title: string;
+  latestRevisionNumber: number;
+  latestRevision: { packTier: Tier };
 }
 
 /**
@@ -142,7 +149,8 @@ export interface ExportManifest {
   artifacts: ExportManifestArtifact[];
 }
 
-function orderedArtifacts(artifacts: readonly ArtifactSnapshot[]): ArtifactSnapshot[] {
+/** Returns Artifacts in catalog order, shared by exports and the Task Report. */
+export function orderedArtifacts(artifacts: readonly ArtifactSnapshot[]): ArtifactSnapshot[] {
   return [...artifacts].sort((left, right) => left.position - right.position);
 }
 
@@ -216,7 +224,7 @@ export function buildExportManifest(input: {
         message: revision.aiTailoring.message,
       },
     },
-    packTierMismatch: revision.packTier !== task.effectiveTier,
+    packTierMismatch: hasPackTierMismatch(task.effectiveTier, revision.packTier),
     artifacts: artifacts.map((artifact) => ({
       position: artifact.position,
       key: artifact.key,
@@ -248,20 +256,6 @@ export function buildExportZip(input: {
   files["manifest.json"] = strToU8(serializeExportManifest(manifest));
   return zipSync(files);
 }
-
-const REVISION_SOURCE_LABELS: Record<RevisionSource, string> = {
-  generated: "Generated",
-  regenerated: "Regenerated",
-  edited: "Edited",
-  restored: "Restored",
-};
-
-const AI_OUTCOME_LABELS: Record<AiOutcome, string> = {
-  not_requested: "Not requested",
-  applied: "Applied",
-  partial_fallback: "Partially tailored with Fallback",
-  fallback: "Fallback to Deterministic Pack",
-};
 
 function keyList(keys: readonly string[]): string {
   return keys.map((key) => `\`${key}\``).join(", ");
@@ -299,9 +293,9 @@ export function buildCombinedMarkdown(input: {
       ? `- **Tier Override:** ${tierLabel(task.tierOverride.tier)} (\`${task.tierOverride.tier}\`) — ${task.tierOverride.justification} (decided ${task.tierOverride.decidedAt})`
       : "- **Tier Override:** None",
     `- **Revision:** ${revision.number}`,
-    `- **Revision source:** ${REVISION_SOURCE_LABELS[revision.source]} (\`${revision.source}\`)`,
+    `- **Revision source:** ${revisionSourceLabel(revision.source)} (\`${revision.source}\`)`,
     `- **Revision created:** ${revision.createdAt}`,
-    `- **AI Tailoring:** ${AI_OUTCOME_LABELS[ai.outcome]} (\`${ai.outcome}\`)`,
+    `- **AI Tailoring:** ${aiOutcomeLabel(ai.outcome)} (\`${ai.outcome}\`)`,
     `- **AI Tailoring model:** ${ai.model !== null ? `\`${ai.model}\`` : "None"}`,
     artifactKeysLine("AI tailored Artifacts", ai.tailoredKeys),
     artifactKeysLine("AI fallen-back Artifacts", ai.fallenBackKeys),
@@ -321,7 +315,7 @@ export function buildCombinedMarkdown(input: {
     ...metadata,
   ];
 
-  if (revision.packTier !== task.effectiveTier) {
+  if (hasPackTierMismatch(task.effectiveTier, revision.packTier)) {
     section.push(
       "",
       `> **Pack/Tier mismatch:** this Output Pack (Revision ${revision.number}) was generated for ${tierLabel(revision.packTier)} (\`${revision.packTier}\`), while the Task's effective Tier is ${tierLabel(task.effectiveTier)} (\`${task.effectiveTier}\`).`,
