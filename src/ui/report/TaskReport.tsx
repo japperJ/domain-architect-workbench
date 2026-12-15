@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect } from "react";
 
-import { buttonClasses } from "../Button";
+import { Button, buttonClasses } from "../Button";
 import { ErrorState, LoadingState } from "../states";
 import { reportDocumentTitle } from "../taskReport";
 import { TaskReportDocument } from "./TaskReportDocument";
+import { useReportPrint } from "./useReportPrint";
 import { useTaskReport } from "./useTaskReport";
 
 function BackToDashboard() {
@@ -20,8 +21,29 @@ function BackToDashboard() {
   );
 }
 
+function ReportToolbar({ onPrint }: { onPrint: () => void }) {
+  return (
+    <div
+      data-report-toolbar
+      className="report-toolbar sticky top-0 z-10 border-b border-rule bg-surface/95 backdrop-blur"
+    >
+      <div className="mx-auto flex w-full max-w-[210mm] items-center justify-between gap-3 px-5 py-3 sm:px-8">
+        <p className="font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-primary">
+          Task Report
+        </p>
+        <Button variant="primary" size="md" onClick={onPrint}>
+          Print / Save as PDF
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function TaskReport({ taskId }: { taskId: string }) {
   const { state, retryLoad } = useTaskReport(taskId);
+  const loadKey =
+    state.status === "ready" ? `${state.detail.id}:${state.exportedAt}` : null;
+  const { printReport } = useReportPrint(loadKey);
 
   useEffect(() => {
     if (state.status === "ready") {
@@ -79,5 +101,11 @@ export function TaskReport({ taskId }: { taskId: string }) {
     );
   }
 
-  return <TaskReportDocument detail={state.detail} exportedAt={state.exportedAt} />;
+  return (
+    <TaskReportDocument
+      detail={state.detail}
+      exportedAt={state.exportedAt}
+      toolbar={<ReportToolbar onPrint={printReport} />}
+    />
+  );
 }

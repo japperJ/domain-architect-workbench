@@ -29,3 +29,13 @@ export function reportDocumentTitle(detail: ReportTitleDetail): string {
     packTier: detail.latestRevision.packTier,
   });
 }
+
+/**
+ * True once every Mermaid diagram in the report has finished rendering or
+ * failed. A report with no diagrams is settled immediately.
+ */
+export function allMermaidDiagramsSettled(
+  statuses: ReadonlyArray<string | null>,
+): boolean {
+  return statuses.every((status) => status === "ready" || status === "error");
+}

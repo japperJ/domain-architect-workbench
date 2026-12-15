@@ -49,7 +49,7 @@ const components: Components = {
     void node;
     return (
       <div
-        className="my-5 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="draft-table-scroll my-5 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         role="region"
         aria-label="Table (scroll horizontally to view all columns)"
         tabIndex={0}
