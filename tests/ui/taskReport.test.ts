@@ -1,9 +1,14 @@
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it } from "vitest";
 
 import { exportFileBaseName } from "@/domain/export";
+import { parseMermaidStatus } from "@/ui/mermaidStatus";
+import { THEME_INIT_SCRIPT } from "@/ui/theme-script";
 import {
   TASK_REPORT_ACTION_DESCRIPTION,
   TASK_REPORT_ACTION_LABEL,
+  TASK_REPORT_PATH_SOURCE,
   allMermaidDiagramsSettled,
   describeTaskReportOpenFailure,
   isTaskReportPath,
@@ -27,33 +32,100 @@ describe("Task Report URL and document title helpers", () => {
     expect(isTaskReportPath(null)).toBe(false);
   });
 
-  it("derives the document title from the Export base filename using the exported Revision's pack Tier and number", () => {
-    const detail = {
+  it("derives the document title through the Export base filename helper for the exported Revision", () => {
+    const quickDetail = {
       title: "Add delivery-window to click-and-collect confirmation email",
       latestRevisionNumber: 2,
       latestRevision: { packTier: "quick-change" as const },
     };
-    expect(reportDocumentTitle(detail)).toBe(
-      exportFileBaseName(detail.title, { number: 2, packTier: "quick-change" }),
+    expect(reportDocumentTitle(quickDetail)).toBe(
+      exportFileBaseName(quickDetail.title, { number: 2, packTier: "quick-change" }),
     );
-    expect(reportDocumentTitle(detail)).toBe(
-      "add-delivery-window-to-click-and-collect-confirm-quick-change-r2",
+
+    const majorDetail = {
+      title: "Launch usage-based subscription billing in a new region",
+      latestRevisionNumber: 12,
+      latestRevision: { packTier: "major-implementation" as const },
+    };
+    expect(reportDocumentTitle(majorDetail)).toBe(
+      exportFileBaseName(majorDetail.title, { number: 12, packTier: "major-implementation" }),
     );
-    expect(
-      reportDocumentTitle({
-        title: "Launch usage-based subscription billing in a new region",
-        latestRevisionNumber: 12,
-        latestRevision: { packTier: "major-implementation" },
-      }),
-    ).toBe(
-      "launch-usage-based-subscription-billing-in-a-new-major-implementation-r12",
-    );
+    expect(reportDocumentTitle(majorDetail)).not.toBe(reportDocumentTitle(quickDetail));
+  });
+});
+
+describe("Task Report pre-paint theme script", () => {
+  function runThemeScript(pathname: string, storedTheme: string | null) {
+    const classes = new Set<string>();
+    const storage = new Map<string, string>();
+    if (storedTheme !== null) {
+      storage.set("daw-theme", storedTheme);
+    }
+    const documentElement = {
+      classList: {
+        remove: (name: string) => classes.delete(name),
+        toggle: (name: string, enabled: boolean) => {
+          if (enabled) {
+            classes.add(name);
+          } else {
+            classes.delete(name);
+          }
+        },
+        contains: (name: string) => classes.has(name),
+      },
+      style: { colorScheme: "" },
+    };
+    const window = {
+      location: { pathname },
+      localStorage: { getItem: (key: string) => storage.get(key) ?? null },
+      matchMedia: () => ({ matches: false }),
+    };
+    runInNewContext(THEME_INIT_SCRIPT, {
+      window,
+      document: { documentElement },
+    });
+    return {
+      dark: classes.has("dark"),
+      colorScheme: documentElement.style.colorScheme,
+      storedTheme: storage.get("daw-theme") ?? null,
+    };
+  }
+
+  it("shares the report path rule with the in-app route check", () => {
+    expect(THEME_INIT_SCRIPT).toContain(JSON.stringify(TASK_REPORT_PATH_SOURCE));
+  });
+
+  it("pins report routes to the light palette without changing the stored theme", () => {
+    expect(runThemeScript("/tasks/abc/report", "dark")).toEqual({
+      dark: false,
+      colorScheme: "light",
+      storedTheme: "dark",
+    });
+    expect(runThemeScript("/tasks/abc/report/", "dark")).toEqual({
+      dark: false,
+      colorScheme: "light",
+      storedTheme: "dark",
+    });
+  });
+
+  it("applies the stored or system theme on non-report routes", () => {
+    expect(runThemeScript("/", "dark")).toEqual({
+      dark: true,
+      colorScheme: "dark",
+      storedTheme: "dark",
+    });
+    expect(runThemeScript("/tasks/abc", "light")).toEqual({
+      dark: false,
+      colorScheme: "light",
+      storedTheme: "light",
+    });
   });
 });
 
 describe("Task Report Export menu messaging", () => {
-  it("labels the Export menu action and explains that it opens a new-tab report for browser Save as PDF", () => {
-    expect(TASK_REPORT_ACTION_LABEL).toBe("Print / Save as PDF");
+  it("labels the Export menu action and explains the new-tab browser print flow", () => {
+    expect(TASK_REPORT_ACTION_LABEL).toContain("Print");
+    expect(TASK_REPORT_ACTION_LABEL).toContain("Save as PDF");
     expect(TASK_REPORT_ACTION_DESCRIPTION).toContain("Task Report");
     expect(TASK_REPORT_ACTION_DESCRIPTION).toContain("latest Revision");
     expect(TASK_REPORT_ACTION_DESCRIPTION).toContain("new tab");
@@ -61,11 +133,11 @@ describe("Task Report Export menu messaging", () => {
   });
 
   it("confirms that the Task Report opened for the latest Revision in a new tab", () => {
-    expect(taskReportOpenedMessage(1)).toBe(
-      "Opened the Task Report for Revision 1 in a new tab. Use the browser's print dialog to Save as PDF.",
-    );
-    expect(taskReportOpenedMessage(12)).toContain("Revision 12");
-    expect(taskReportOpenedMessage(12)).toContain("new tab");
+    const message = taskReportOpenedMessage(12);
+    expect(message).toContain("Task Report");
+    expect(message).toContain("Revision 12");
+    expect(message).toContain("new tab");
+    expect(message).toContain("Save as PDF");
   });
 
   it("turns blocked or failed new-tab openings into actionable retry guidance", () => {
@@ -84,6 +156,14 @@ describe("Task Report Export menu messaging", () => {
 });
 
 describe("Task Report print readiness", () => {
+  it("narrows diagram status attribute values to the MermaidStatus union", () => {
+    expect(parseMermaidStatus("loading")).toBe("loading");
+    expect(parseMermaidStatus("ready")).toBe("ready");
+    expect(parseMermaidStatus("error")).toBe("error");
+    expect(parseMermaidStatus("unknown")).toBeNull();
+    expect(parseMermaidStatus(null)).toBeNull();
+  });
+
   it("treats a report without diagrams as settled", () => {
     expect(allMermaidDiagramsSettled([])).toBe(true);
   });

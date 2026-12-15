@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { tierLabel } from "@/domain/tier";
+import { hasPackTierMismatch, tierLabel } from "@/domain/tier";
 import type { RevisionSummary, TaskDetail } from "@/domain/types";
 import { ApiClientError, apiFetch } from "./api";
 import { Button } from "./Button";
@@ -40,7 +40,7 @@ export function RestoreRevisionDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   const nextRevisionNumber = detail.latestRevisionNumber + 1;
-  const packTierDiffers = revision.packTier !== detail.effectiveTier;
+  const packTierDiffers = hasPackTierMismatch(detail.effectiveTier, revision.packTier);
 
   function requestClose() {
     if (submitting) {

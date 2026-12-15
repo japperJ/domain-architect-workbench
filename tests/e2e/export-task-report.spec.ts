@@ -1,8 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { e2eDatabasePath, resetE2eDatabase } from "./support/database";
+import { readTaskMutationSnapshot, resetE2eDatabase } from "./support/database";
 import {
   discardDialog,
   editButton,
@@ -49,32 +47,6 @@ function stubReportBrowser(): void {
   };
 }
 
-function readDatabaseSnapshot(taskId: string): {
-  revisions: number;
-  auditEvents: number;
-  updatedAt: string;
-} {
-  const db = new DatabaseSync(e2eDatabasePath());
-  try {
-    const revisions = db
-      .prepare("SELECT COUNT(*) AS count FROM revisions WHERE task_id = ?")
-      .get(taskId) as { count: number };
-    const auditEvents = db
-      .prepare("SELECT COUNT(*) AS count FROM audit_events WHERE task_id = ?")
-      .get(taskId) as { count: number };
-    const task = db.prepare("SELECT updated_at FROM tasks WHERE id = ?").get(taskId) as {
-      updated_at: string;
-    };
-    return {
-      revisions: Number(revisions.count),
-      auditEvents: Number(auditEvents.count),
-      updatedAt: task.updated_at,
-    };
-  } finally {
-    db.close();
-  }
-}
-
 async function fetchTask(
   request: APIRequestContext,
   taskId: string,
@@ -98,7 +70,7 @@ test.describe("Export menu Task Report integration", () => {
     await loadSeedFromMenu(page, QUICK_TITLE);
     const taskId = taskIdFromUrl(page);
     const before = await fetchTask(request, taskId);
-    const dbBefore = readDatabaseSnapshot(taskId);
+    const dbBefore = readTaskMutationSnapshot(taskId);
 
     // The server export contract is unchanged: PDF is not a server export format.
     const pdfResponse = await request.get(`/api/tasks/${taskId}/export?format=pdf`);
@@ -181,7 +153,7 @@ test.describe("Export menu Task Report integration", () => {
 
     // Opening the Task Report is read-only and mutates nothing.
     expect(await fetchTask(request, taskId)).toEqual(before);
-    expect(readDatabaseSnapshot(taskId)).toEqual(dbBefore);
+    expect(readTaskMutationSnapshot(taskId)).toEqual(dbBefore);
 
     await report.close();
     expect(context.pages()).toHaveLength(1);
@@ -216,7 +188,7 @@ test.describe("Export menu Task Report integration", () => {
     );
 
     const before = await fetchTask(request, taskId);
-    const dbBefore = readDatabaseSnapshot(taskId);
+    const dbBefore = readTaskMutationSnapshot(taskId);
 
     const navigator = page.getByRole("navigation", { name: "Artifact navigator" });
     await navigator.getByRole("button", { name: /Sizing Rationale/ }).click();
@@ -272,7 +244,7 @@ test.describe("Export menu Task Report integration", () => {
     await expect(textarea).toHaveValue(draft);
 
     expect(await fetchTask(request, taskId)).toEqual(before);
-    expect(readDatabaseSnapshot(taskId)).toEqual(dbBefore);
+    expect(readTaskMutationSnapshot(taskId)).toEqual(dbBefore);
     await report.close();
   });
 

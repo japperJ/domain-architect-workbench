@@ -40,6 +40,11 @@ export function resolveEffectiveTier(
   return tierOverride ? tierOverride.tier : tierRecommendation;
 }
 
+/** True when an Output Pack's pack Tier differs from the Task's effective Tier. */
+export function hasPackTierMismatch(effectiveTier: Tier, packTier: Tier): boolean {
+  return packTier !== effectiveTier;
+}
+
 export type TierOverrideValidation =
   | { ok: true; override: TierOverrideInput }
   | { ok: false; fields: Record<string, string> };

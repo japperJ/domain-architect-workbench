@@ -1,5 +1,8 @@
-import { exportFilename, type ExportFormat } from "@/domain/export";
-import type { Tier } from "@/domain/tier";
+import {
+  exportFilename,
+  type ExportFilenameDetail,
+  type ExportFormat,
+} from "@/domain/export";
 import { ApiClientError } from "./api";
 
 export interface ExportAction {
@@ -34,11 +37,7 @@ export function parseDownloadFilename(disposition: string | null, fallback: stri
 }
 
 export function fallbackExportFilename(
-  detail: {
-    title: string;
-    latestRevisionNumber: number;
-    latestRevision: { packTier: Tier };
-  },
+  detail: ExportFilenameDetail,
   format: ExportFormat,
 ): string {
   return exportFilename(

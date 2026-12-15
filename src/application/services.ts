@@ -7,6 +7,7 @@ import {
 } from "@/domain/examples";
 import { buildCombinedMarkdown, buildExportZip, exportFilename } from "@/domain/export";
 import {
+  hasPackTierMismatch,
   planTierChange,
   type TierOverride,
   type TierOverrideInput,
@@ -156,7 +157,7 @@ export function createWorkbenchServices(
       latestRevision,
       revisions: repository.listRevisionSummaries(taskId),
       auditTrail: repository.listAuditEvents(taskId),
-      packTierMismatch: latestRevision.packTier !== task.effectiveTier,
+      packTierMismatch: hasPackTierMismatch(task.effectiveTier, latestRevision.packTier),
     };
   }
 

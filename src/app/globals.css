@@ -430,15 +430,20 @@
  * The cover summary is page one, every Artifact starts on a new page, and
  * headings, tables, figures, and code blocks avoid awkward page splits.
  */
-@page {
+@page task-report {
   size: A4 portrait;
   margin: 14mm;
 }
 
 .report-shell {
+  page: task-report;
   color-scheme: light;
   background-color: var(--paper);
   color: var(--ink);
+}
+
+.report-document {
+  page: task-report;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
@@ -460,7 +465,9 @@
 .report-shell h1,
 .report-shell h2,
 .report-shell h3,
-.report-shell h4 {
+.report-shell h4,
+.report-shell h5,
+.report-shell h6 {
   break-after: avoid;
   page-break-after: avoid;
 }
@@ -489,8 +496,8 @@
 }
 
 @media print {
-  html,
-  body {
+  html:has(.report-shell),
+  html:has(.report-shell) body {
     background-color: var(--paper) !important;
     background-image: none !important;
   }
@@ -509,6 +516,7 @@
     width: auto !important;
     margin: 0 !important;
     padding: 0 !important;
+    background-color: var(--paper);
   }
 
   .report-cover {

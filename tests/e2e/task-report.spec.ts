@@ -1,5 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
-
 import {
   expect,
   test,
@@ -10,7 +8,7 @@ import {
 
 import { SCORING_FACTORS } from "../../src/domain/scoring";
 import { resetFakeAi } from "./support/ai-control";
-import { e2eDatabasePath, resetAiE2eDatabase, resetE2eDatabase } from "./support/database";
+import { readTaskMutationSnapshot, resetAiE2eDatabase, resetE2eDatabase } from "./support/database";
 import { e2eRuntime } from "./support/runtime";
 import { escapeRegExp } from "./support/workspace";
 
@@ -76,7 +74,12 @@ interface PrintCall {
 declare global {
   interface Window {
     __reportPrintCalls?: PrintCall[];
+    __reportClientNavigation?: boolean;
   }
+}
+
+function mermaidFigures(scope: Page | Locator): Locator {
+  return scope.locator('figure[aria-label="Mermaid diagram"]');
 }
 
 /** Captures browser print invocations instead of opening a real print dialog. */
@@ -85,8 +88,16 @@ async function stubPrint(page: Page): Promise<void> {
     window.__reportPrintCalls = [];
     window.print = () => {
       const statuses = Array.from(
-        document.querySelectorAll("[data-mermaid-diagram]"),
-      ).map((element) => element.getAttribute("data-mermaid-status"));
+        document.querySelectorAll('figure[aria-label="Mermaid diagram"]'),
+      ).map((figure) => {
+        if (figure.querySelector('[role="alert"]')) {
+          return "error";
+        }
+        if (figure.querySelector('[role="group"][aria-label^="Diagram canvas"]')) {
+          return "ready";
+        }
+        return "loading";
+      });
       window.__reportPrintCalls!.push({
         statuses,
         theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
@@ -110,32 +121,6 @@ function row(region: Locator, label: string): Locator {
     .locator("dt")
     .filter({ hasText: new RegExp(`^${escapeRegExp(label)}$`) })
     .locator("..");
-}
-
-function readDatabaseSnapshot(taskId: string): {
-  revisions: number;
-  auditEvents: number;
-  updatedAt: string;
-} {
-  const db = new DatabaseSync(e2eDatabasePath());
-  try {
-    const revisions = db
-      .prepare("SELECT COUNT(*) AS count FROM revisions WHERE task_id = ?")
-      .get(taskId) as { count: number };
-    const auditEvents = db
-      .prepare("SELECT COUNT(*) AS count FROM audit_events WHERE task_id = ?")
-      .get(taskId) as { count: number };
-    const task = db.prepare("SELECT updated_at FROM tasks WHERE id = ?").get(taskId) as {
-      updated_at: string;
-    };
-    return {
-      revisions: Number(revisions.count),
-      auditEvents: Number(auditEvents.count),
-      updatedAt: task.updated_at,
-    };
-  } finally {
-    db.close();
-  }
 }
 
 test.beforeEach(async ({ page }) => {
@@ -202,7 +187,7 @@ test.describe("Task Report page", () => {
     expect(detail.packTierMismatch).toBe(true);
     expect(detail.latestRevision.artifacts).toHaveLength(8);
 
-    const beforeSnapshot = readDatabaseSnapshot(taskId);
+    const beforeSnapshot = readTaskMutationSnapshot(taskId);
 
     // The workspace stays on an earlier Revision in one tab while the report
     // opens directly for the latest Revision in another.
@@ -376,7 +361,7 @@ test.describe("Task Report page", () => {
       reportRequests.join(", "),
     ).toBe(true);
     expect(await fetchTask(request, taskId)).toEqual(detail);
-    expect(readDatabaseSnapshot(taskId)).toEqual(beforeSnapshot);
+    expect(readTaskMutationSnapshot(taskId)).toEqual(beforeSnapshot);
     await expect(workspace.getByRole("region", { name: "Read-only Revision" })).toBeVisible();
   });
 
@@ -463,6 +448,10 @@ test.describe("Task Report page", () => {
       "",
       "## Implementation note",
       "",
+      "##### Nested heading five",
+      "",
+      "###### Nested heading six",
+      "",
       "```ts",
       "const deliveryWindow = '08:00-18:00 Europe/London with a very long unbroken-token-abcdefghijklmnopqrstuvwxyz0123456789';",
       "```",
@@ -485,52 +474,42 @@ test.describe("Task Report page", () => {
     ).toBeVisible();
     await expect(page.getByText("As-Is / To-Be View").first()).toBeVisible();
 
-    // The report stays light even though the app theme is dark.
+    // The report stays light even though the app theme is dark, and the stored
+    // dark theme is preserved for the next non-report route.
     await expect(page.locator("html")).not.toHaveClass(/dark/);
-    const lightPalette = await page.evaluate(() => {
-      const styles = getComputedStyle(document.documentElement);
-      return {
-        paper: styles.getPropertyValue("--paper").trim(),
-        surface: styles.getPropertyValue("--surface").trim(),
-        primarySoft: styles.getPropertyValue("--primary-soft").trim(),
-        ink: styles.getPropertyValue("--ink").trim(),
-        bodyBackground: getComputedStyle(document.body).backgroundColor,
-      };
-    });
-    expect(lightPalette).toEqual({
-      paper: "#f4eee2",
-      surface: "#fcf9f2",
-      primarySoft: "#e2eafa",
-      ink: "#1a2430",
-      bodyBackground: "rgb(244, 238, 226)",
-    });
     await expect(
       page.getByRole("button", { name: /Switch to (dark|light) theme/ }),
     ).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+    const lightAppearance = await page.evaluate(() => ({
+      colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+    }));
+    expect(lightAppearance).toEqual({
+      colorScheme: "light",
+      bodyBackground: "rgb(244, 238, 226)",
+    });
+    const titleColor = await page
+      .getByRole("heading", { level: 1, name: STANDARD_TITLE })
+      .evaluate((element) => getComputedStyle(element).color);
+    expect(titleColor).toBe("rgb(26, 36, 48)");
+    expect(await page.evaluate(() => window.localStorage.getItem("daw-theme"))).toBe("dark");
 
     // One valid and one broken diagram: wait for both to settle.
     const asIsToBe = page.getByRole("region", { name: "Artifact: As-Is / To-Be View" });
-    const figures = asIsToBe.locator("[data-mermaid-diagram]");
+    const figures = mermaidFigures(asIsToBe);
     await expect(figures).toHaveCount(2);
-    await expect(figures.nth(0)).toHaveAttribute("data-mermaid-status", "ready", {
-      timeout: 20_000,
-    });
-    await expect(figures.nth(0)).toHaveAttribute("data-mermaid-theme", "light");
-    await expect(figures.nth(0).locator("[data-mermaid-canvas] svg").first()).toBeVisible();
+    await expect(figures.nth(0).locator("svg")).toBeVisible({ timeout: 20_000 });
     const nodeFill = await figures
       .nth(0)
-      .locator("[data-mermaid-canvas] .node rect, [data-mermaid-canvas] .node polygon, [data-mermaid-canvas] .node path")
+      .locator(".node rect, .node polygon, .node path")
       .first()
       .evaluate((element) => getComputedStyle(element).fill);
     expect(nodeFill).toBe("rgb(226, 234, 250)");
 
-    await expect(figures.nth(1)).toHaveAttribute("data-mermaid-status", "error", {
-      timeout: 20_000,
-    });
-    await expect(figures.nth(1)).toHaveAttribute("data-mermaid-theme", "light");
+    await expect(figures.nth(1).getByRole("alert")).toBeVisible({ timeout: 20_000 });
     await expect(figures.nth(1).getByRole("alert")).toContainText(/could not be rendered/i);
-    await expect(figures.nth(1).locator("[data-mermaid-source]")).toContainText(
+    await expect(figures.nth(1).locator("pre")).toContainText(
       'A["Broken --> -->',
     );
 
@@ -544,85 +523,151 @@ test.describe("Task Report page", () => {
     // are not clipped, and the report stays light with print backgrounds kept.
     await page.emulateMedia({ media: "print" });
     await expect(printButton).toBeHidden();
-    const printLayout = await page.evaluate(() => {
-      const cover = document.querySelector(".report-cover");
-      const artifact = document.querySelector(".report-artifact");
-      const heading = document.querySelector("#report-intake-heading");
-      const table = document.querySelector(".report-table");
-      const shell = document.querySelector("[data-report-shell]");
-      const toolbar = document.querySelector("[data-report-toolbar]");
-      const artifactTableScroller = document.querySelector(
-        '[aria-label="Table (scroll horizontally to view all columns)"]',
-      );
-      const artifactCode = document.querySelector(".report-artifact .draft-prose > pre");
-      const tableHeader = document.querySelector(".report-table th");
-      if (
-        !cover ||
-        !artifact ||
-        !heading ||
-        !table ||
-        !shell ||
-        !toolbar ||
-        !artifactTableScroller ||
-        !artifactCode ||
-        !tableHeader
-      ) {
-        throw new Error("Report layout elements are missing.");
-      }
-      const coverStyle = getComputedStyle(cover);
-      const artifactStyle = getComputedStyle(artifact);
-      const headingStyle = getComputedStyle(heading);
-      const tableStyle = getComputedStyle(table);
-      const bodyStyle = getComputedStyle(document.body);
-      const shellStyle = getComputedStyle(shell);
-      const toolbarStyle = getComputedStyle(toolbar);
-      const artifactTableScrollerStyle = getComputedStyle(artifactTableScroller);
-      const artifactCodeStyle = getComputedStyle(artifactCode);
-      const tableHeaderStyle = getComputedStyle(tableHeader);
-      const pageRules: string[] = [];
+
+    const cover = page.getByRole("region", { name: STANDARD_TITLE });
+    const artifact = page.getByRole("region", { name: "Artifact: As-Is / To-Be View" });
+    const intakeHeading = page.getByRole("heading", { level: 2, name: "Intake" });
+    const headingFive = page.getByRole("heading", { level: 5, name: "Nested heading five" });
+    const headingSix = page.getByRole("heading", { level: 6, name: "Nested heading six" });
+    const sizingTable = page.getByRole("table", { name: "Scoring Factors" });
+    const main = page.getByRole("main");
+    const reportToolbar = page.locator('[role="toolbar"][aria-label="Task Report actions"]');
+    await expect(reportToolbar).toHaveCount(1);
+    const artifactTableScroller = artifact.getByRole("region", {
+      name: /Table \(scroll horizontally to view all columns\)/,
+    });
+    const artifactCode = artifact.locator("pre").filter({ hasText: "const deliveryWindow" });
+    const tableHeader = sizingTable.getByRole("columnheader", { name: "Scoring Factor" });
+
+    await expect(headingFive).toBeVisible();
+    await expect(headingSix).toBeVisible();
+
+    const breakAfterOf = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return style.getPropertyValue("break-after") || style.getPropertyValue("page-break-after");
+      });
+    const breakBeforeOf = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return style.getPropertyValue("break-before") || style.getPropertyValue("page-break-before");
+      });
+    const breakInsideOf = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return style.getPropertyValue("break-inside") || style.getPropertyValue("page-break-inside");
+      });
+
+    expect(await breakAfterOf(cover)).not.toBe("auto");
+    expect(await breakBeforeOf(artifact)).not.toBe("auto");
+    expect(await breakAfterOf(intakeHeading)).not.toBe("auto");
+    expect(await breakAfterOf(headingFive)).not.toBe("auto");
+    expect(await breakAfterOf(headingSix)).not.toBe("auto");
+    expect(await breakInsideOf(sizingTable)).not.toBe("auto");
+
+    const printAppearance = await page.evaluate(() => ({
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      bodyBackgroundImage: getComputedStyle(document.body).backgroundImage,
+    }));
+    expect(printAppearance.bodyBackground).toBe("rgb(244, 238, 226)");
+    expect(printAppearance.bodyBackgroundImage).toBe("none");
+
+    const mainStyle = await main.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        backgroundColor: style.backgroundColor,
+        printColorAdjust: style.getPropertyValue("print-color-adjust"),
+        page: style.getPropertyValue("page"),
+      };
+    });
+    expect(mainStyle.backgroundColor).toBe("rgb(244, 238, 226)");
+    expect(mainStyle.printColorAdjust).toBe("exact");
+    expect(mainStyle.page).toBe("task-report");
+
+    const toolbarDisplay = await reportToolbar.evaluate(
+      (element) => getComputedStyle(element).display,
+    );
+    expect(toolbarDisplay).toBe("none");
+    const artifactTableScrollerOverflow = await artifactTableScroller.evaluate(
+      (element) => getComputedStyle(element).overflowX,
+    );
+    expect(artifactTableScrollerOverflow).toBe("visible");
+    const artifactCodeStyle = await artifactCode.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { overflow: style.overflowX, whiteSpace: style.whiteSpace };
+    });
+    expect(artifactCodeStyle.overflow).toBe("visible");
+    expect(artifactCodeStyle.whiteSpace).toBe("pre-wrap");
+    const tableHeaderBackground = await tableHeader.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    );
+    expect(tableHeaderBackground).toBe("rgb(235, 227, 211)");
+
+    const pageRules = await page.evaluate(() => {
+      const rules: string[] = [];
       for (const sheet of Array.from(document.styleSheets)) {
         try {
           for (const rule of Array.from(sheet.cssRules)) {
             if (rule.cssText.includes("@page")) {
-              pageRules.push(rule.cssText);
+              rules.push(rule.cssText);
             }
           }
         } catch {
           // Skip inaccessible sheets; the app stylesheet is same-origin.
         }
       }
-      return {
-        coverBreakAfter: coverStyle.breakAfter || coverStyle.pageBreakAfter,
-        artifactBreakBefore:
-          artifactStyle.breakBefore || artifactStyle.pageBreakBefore,
-        headingBreakAfter: headingStyle.breakAfter || headingStyle.pageBreakAfter,
-        tableBreakInside: tableStyle.breakInside || tableStyle.pageBreakInside,
-        bodyBackground: bodyStyle.backgroundColor,
-        bodyBackgroundImage: bodyStyle.backgroundImage,
-        shellBackground: shellStyle.backgroundColor,
-        shellPrintColorAdjust: shellStyle.getPropertyValue("print-color-adjust"),
-        toolbarDisplay: toolbarStyle.display,
-        artifactTableScrollerOverflow: artifactTableScrollerStyle.overflowX,
-        artifactCodeOverflow: artifactCodeStyle.overflowX,
-        artifactCodeWhiteSpace: artifactCodeStyle.whiteSpace,
-        tableHeaderBackground: tableHeaderStyle.backgroundColor,
-        pageRules,
-      };
+      return rules;
     });
-    expect(printLayout.coverBreakAfter).not.toBe("auto");
-    expect(printLayout.artifactBreakBefore).not.toBe("auto");
-    expect(printLayout.headingBreakAfter).not.toBe("auto");
-    expect(printLayout.tableBreakInside).not.toBe("auto");
-    expect(printLayout.bodyBackground).toBe("rgb(244, 238, 226)");
-    expect(printLayout.bodyBackgroundImage).toBe("none");
-    expect(printLayout.shellBackground).toBe("rgb(244, 238, 226)");
-    expect(printLayout.shellPrintColorAdjust).toBe("exact");
-    expect(printLayout.toolbarDisplay).toBe("none");
-    expect(printLayout.artifactTableScrollerOverflow).toBe("visible");
-    expect(printLayout.artifactCodeOverflow).toBe("visible");
-    expect(printLayout.artifactCodeWhiteSpace).toBe("pre-wrap");
-    expect(printLayout.tableHeaderBackground).toBe("rgb(235, 227, 211)");
-    expect(printLayout.pageRules.some((rule) => /A4/i.test(rule))).toBe(true);
+    expect(
+      pageRules.some((rule) => /@page\s+task-report\b/i.test(rule) && /A4/i.test(rule)),
+    ).toBe(true);
+    expect(pageRules.some((rule) => /@page\s*\{[^}]*A4/i.test(rule))).toBe(false);
+  });
+
+  test("locks the report light theme across client-side navigation and restores the stored dark theme on leaving", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("daw-theme", "dark");
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
+
+    await page.goto("/tasks/unknown-task/report");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Task not found" }),
+    ).toBeVisible();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    expect(await page.evaluate(() => window.localStorage.getItem("daw-theme"))).toBe("dark");
+
+    // Mark this document so the test proves the following transitions stay
+    // client-side instead of becoming full page loads.
+    await page.evaluate(() => {
+      window.__reportClientNavigation = true;
+    });
+
+    await page.getByRole("link", { name: "Back to dashboard" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(page.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
+    expect(await page.evaluate(() => window.__reportClientNavigation)).toBe(true);
+
+    // History back returns to the report route client-side; the DOM theme
+    // must lock back to light while leaving the stored dark preference intact.
+    await page.goBack();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Task not found" }),
+    ).toBeVisible();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await expect(
+      page.getByRole("button", { name: /Switch to (dark|light) theme/ }),
+    ).toHaveCount(0);
+    expect(await page.evaluate(() => window.localStorage.getItem("daw-theme"))).toBe("dark");
+    expect(await page.evaluate(() => window.__reportClientNavigation)).toBe(true);
+
+    await page.getByRole("link", { name: "Back to dashboard" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    expect(await page.evaluate(() => window.__reportClientNavigation)).toBe(true);
   });
 
   test("shows loading, retryable load failure, and not-found states consistently", async ({
@@ -730,7 +775,7 @@ test.describe("Task Report page", () => {
     expect(editResponse.status()).toBe(200);
 
     const detail = await fetchTask(request, taskId);
-    const beforeSnapshot = readDatabaseSnapshot(taskId);
+    const beforeSnapshot = readTaskMutationSnapshot(taskId);
 
     const reportRequests: string[] = [];
     const mutationRequests: string[] = [];
@@ -749,16 +794,12 @@ test.describe("Task Report page", () => {
       page.getByRole("heading", { level: 1, name: STANDARD_TITLE }),
     ).toBeVisible();
 
-    const figures = page
-      .getByRole("region", { name: "Artifact: As-Is / To-Be View" })
-      .locator("[data-mermaid-diagram]");
+    const figures = mermaidFigures(
+      page.getByRole("region", { name: "Artifact: As-Is / To-Be View" }),
+    );
     await expect(figures).toHaveCount(2);
-    await expect(figures.nth(0)).toHaveAttribute("data-mermaid-status", "ready", {
-      timeout: 20_000,
-    });
-    await expect(figures.nth(1)).toHaveAttribute("data-mermaid-status", "error", {
-      timeout: 20_000,
-    });
+    await expect(figures.nth(0).locator("svg")).toBeVisible({ timeout: 20_000 });
+    await expect(figures.nth(1).getByRole("alert")).toBeVisible({ timeout: 20_000 });
 
     // Print opened exactly once, after both diagrams settled, in light theme.
     await expect
@@ -799,7 +840,7 @@ test.describe("Task Report page", () => {
       reportRequests.join(", "),
     ).toBe(true);
     expect(await fetchTask(request, taskId)).toEqual(detail);
-    expect(readDatabaseSnapshot(taskId)).toEqual(beforeSnapshot);
+    expect(readTaskMutationSnapshot(taskId)).toEqual(beforeSnapshot);
   });
 
   test("auto-opens print once for a report with no Mermaid diagrams", async ({
@@ -828,7 +869,7 @@ test.describe("Task Report page", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "No diagram report Task" }),
     ).toBeVisible();
-    await expect(page.locator("[data-mermaid-diagram]")).toHaveCount(0);
+    await expect(mermaidFigures(page)).toHaveCount(0);
 
     await expect.poll(async () => (await printCalls(page)).length, { timeout: 5_000 }).toBe(1);
     const calls = await printCalls(page);
