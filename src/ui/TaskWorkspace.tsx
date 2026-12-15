@@ -30,6 +30,7 @@ import { Callout } from "./Callout";
 import { ChangeTierDialog } from "./ChangeTierDialog";
 import { Dialog } from "./Dialog";
 import { DiscardChangesDialog } from "./DiscardChangesDialog";
+import { ExportMenu } from "./ExportMenu";
 import { Field, controlClasses } from "./Field";
 import { formatTimestamp, isAiFallbackOutcome, revisionSourceLabel } from "./format";
 import { useNotice } from "./NoticeProvider";
@@ -182,6 +183,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   const [pendingDiscard, setPendingDiscard] = useState<PendingGuardedAction | null>(null);
   const [savedNotice, setSavedNotice] = useState<SavedArtifactNotice | null>(null);
   const [copyNotice, setCopyNotice] = useState<CopyNotice | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [earlierRevision, setEarlierRevision] = useState<RevisionDetail | null>(null);
   const [revisionViewError, setRevisionViewError] = useState<string | null>(null);
   const [loadingRevisionNumber, setLoadingRevisionNumber] = useState<number | null>(null);
@@ -269,6 +271,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
 
   function handleTierUpdated(updated: TaskDetail) {
     setState({ status: "ready", detail: updated });
+    setExportNotice(null);
   }
 
   if (state.status === "loading") {
@@ -524,6 +527,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     setEarlierRevision(null);
     setSavedNotice(null);
     setCopyNotice(null);
+    setExportNotice(null);
     setRestoreTarget(null);
     setRegenerateOpen(false);
     setRevisionViewError(null);
@@ -544,6 +548,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     setEarlierRevision(null);
     setSavedNotice(null);
     setCopyNotice(null);
+    setExportNotice(null);
     setRestoreTarget(null);
     setRevisionViewError(null);
     dispatchEditor({ type: "discard" });
@@ -610,6 +615,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       dispatchEditor({ type: "save_succeeded", artifactKey, draft });
       setState({ status: "ready", detail: updated });
       setCopyNotice(null);
+      setExportNotice(null);
       setSavedNotice({ artifactKey, revisionNumber: updated.latestRevisionNumber });
       announce(`Artifact edit saved as Revision ${updated.latestRevisionNumber}.`);
     } catch (error) {
@@ -655,6 +661,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               </h1>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <ExportMenu
+                detail={detail}
+                disabled={editor.status === "saving"}
+                onExported={setExportNotice}
+              />
               <Button
                 variant="primary"
                 onClick={requestRegenerate}
@@ -679,6 +690,28 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
               Pack Tier: {tierLabel(latestRevision.packTier)}
             </span>
           </div>
+          {exportNotice ? (
+            <p
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="mt-3 inline-flex max-w-full items-center gap-2 rounded-md border border-success/40 bg-success-surface px-3 py-2 text-sm leading-relaxed text-success"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                className="h-3.5 w-3.5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m4.5 10.5 3.5 3.5 7.5-8" />
+              </svg>
+              <span>{exportNotice}</span>
+            </p>
+          ) : null}
         </div>
 
         {detail.packTierMismatch ? (
