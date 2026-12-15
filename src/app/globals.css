@@ -495,6 +495,10 @@
     background-image: none !important;
   }
 
+  .report-toolbar {
+    display: none !important;
+  }
+
   .report-shell {
     min-height: 0;
     background-color: var(--paper);
@@ -522,8 +526,28 @@
     padding: 0;
   }
 
-  .report-shell .report-table-scroll {
+  .report-shell .report-table-scroll,
+  .report-shell .draft-table-scroll {
     overflow: visible;
+  }
+
+  .report-shell table {
+    min-width: 0 !important;
+  }
+
+  .report-shell .draft-prose pre {
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .report-shell .draft-prose code {
+    overflow-wrap: anywhere;
+  }
+
+  .report-shell .draft-prose th,
+  .report-shell .draft-prose td {
+    overflow-wrap: anywhere;
   }
 
   .report-shell .draft-mermaid {

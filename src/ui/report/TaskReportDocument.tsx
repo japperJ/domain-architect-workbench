@@ -55,9 +55,11 @@ function orderedArtifacts(artifacts: readonly ArtifactSnapshot[]): ArtifactSnaps
 export function TaskReportDocument({
   detail,
   exportedAt,
+  toolbar,
 }: {
   detail: TaskDetail;
   exportedAt: string;
+  toolbar?: ReactNode;
 }) {
   const revision = detail.latestRevision;
   const artifacts = orderedArtifacts(revision.artifacts);
@@ -67,6 +69,7 @@ export function TaskReportDocument({
 
   return (
     <div className="report-shell min-h-screen bg-paper text-ink" data-report-shell>
+      {toolbar}
       <main className="report-document mx-auto w-full max-w-[210mm] px-5 py-8 sm:px-8 sm:py-10">
         <section
           aria-labelledby="report-cover-heading"

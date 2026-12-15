@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { exportFileBaseName } from "@/domain/export";
-import { isTaskReportPath, reportDocumentTitle, taskReportPath } from "@/ui/taskReport";
+import {
+  allMermaidDiagramsSettled,
+  isTaskReportPath,
+  reportDocumentTitle,
+  taskReportPath,
+} from "@/ui/taskReport";
 
 describe("Task Report URL and document title helpers", () => {
   it("builds the Task Report URL for a Task id, encoding path characters", () => {
@@ -39,5 +44,23 @@ describe("Task Report URL and document title helpers", () => {
     ).toBe(
       "launch-usage-based-subscription-billing-in-a-new-major-implementation-r12",
     );
+  });
+});
+
+describe("Task Report print readiness", () => {
+  it("treats a report without diagrams as settled", () => {
+    expect(allMermaidDiagramsSettled([])).toBe(true);
+  });
+
+  it("waits while any diagram is still loading", () => {
+    expect(allMermaidDiagramsSettled(["ready", "loading"])).toBe(false);
+    expect(allMermaidDiagramsSettled(["loading", "error"])).toBe(false);
+    expect(allMermaidDiagramsSettled([null])).toBe(false);
+  });
+
+  it("is settled once every diagram is rendered or failed", () => {
+    expect(allMermaidDiagramsSettled(["ready", "ready"])).toBe(true);
+    expect(allMermaidDiagramsSettled(["ready", "error"])).toBe(true);
+    expect(allMermaidDiagramsSettled(["error"])).toBe(true);
   });
 });

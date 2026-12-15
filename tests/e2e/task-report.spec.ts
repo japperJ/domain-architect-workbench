@@ -1,6 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 import { SCORING_FACTORS } from "../../src/domain/scoring";
 import { resetFakeAi } from "./support/ai-control";
@@ -62,6 +68,37 @@ interface ReportDetail {
 
 const runtime = e2eRuntime();
 
+interface PrintCall {
+  statuses: Array<string | null>;
+  theme: string;
+}
+
+declare global {
+  interface Window {
+    __reportPrintCalls?: PrintCall[];
+  }
+}
+
+/** Captures browser print invocations instead of opening a real print dialog. */
+async function stubPrint(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.__reportPrintCalls = [];
+    window.print = () => {
+      const statuses = Array.from(
+        document.querySelectorAll("[data-mermaid-diagram]"),
+      ).map((element) => element.getAttribute("data-mermaid-status"));
+      window.__reportPrintCalls!.push({
+        statuses,
+        theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+      });
+    };
+  });
+}
+
+async function printCalls(page: Page): Promise<PrintCall[]> {
+  return page.evaluate(() => window.__reportPrintCalls ?? []);
+}
+
 async function fetchTask(request: APIRequestContext, taskId: string): Promise<ReportDetail> {
   const response = await request.get(`/api/tasks/${taskId}`);
   expect(response.status()).toBe(200);
@@ -101,8 +138,9 @@ function readDatabaseSnapshot(taskId: string): {
   }
 }
 
-test.beforeEach(() => {
+test.beforeEach(async ({ page }) => {
   resetE2eDatabase();
+  await stubPrint(page);
 });
 
 test.describe("Task Report page", () => {
@@ -417,6 +455,18 @@ test.describe("Task Report page", () => {
       '  A["Broken --> -->',
       "```",
       "",
+      "## Compatibility",
+      "",
+      "| Field | Print note |",
+      "| --- | --- |",
+      "| deliveryWindow | Printable |",
+      "",
+      "## Implementation note",
+      "",
+      "```ts",
+      "const deliveryWindow = '08:00-18:00 Europe/London with a very long unbroken-token-abcdefghijklmnopqrstuvwxyz0123456789';",
+      "```",
+      "",
     ].join("\n");
     const editResponse = await request.post(
       `/api/tasks/${taskId}/artifacts/as-is-to-be/edit`,
@@ -484,16 +534,39 @@ test.describe("Task Report page", () => {
       'A["Broken --> -->',
     );
 
-    // Print layout rules: cover page first, each Artifact starts a new page,
-    // headings/tables avoid splitting, and the report stays light.
+    // On screen the Print / Save as PDF control is visible and keyboard reachable.
+    const printButton = page.getByRole("button", { name: "Print / Save as PDF" });
+    await expect(printButton).toBeVisible();
+    await expect(printButton).toBeEnabled();
+
+    // Print layout rules: toolbar/chrome hidden, cover page first, each Artifact
+    // starts a new page, headings/tables avoid splitting, tables and code blocks
+    // are not clipped, and the report stays light with print backgrounds kept.
     await page.emulateMedia({ media: "print" });
+    await expect(printButton).toBeHidden();
     const printLayout = await page.evaluate(() => {
       const cover = document.querySelector(".report-cover");
       const artifact = document.querySelector(".report-artifact");
       const heading = document.querySelector("#report-intake-heading");
       const table = document.querySelector(".report-table");
       const shell = document.querySelector("[data-report-shell]");
-      if (!cover || !artifact || !heading || !table || !shell) {
+      const toolbar = document.querySelector("[data-report-toolbar]");
+      const artifactTableScroller = document.querySelector(
+        '[aria-label="Table (scroll horizontally to view all columns)"]',
+      );
+      const artifactCode = document.querySelector(".report-artifact .draft-prose > pre");
+      const tableHeader = document.querySelector(".report-table th");
+      if (
+        !cover ||
+        !artifact ||
+        !heading ||
+        !table ||
+        !shell ||
+        !toolbar ||
+        !artifactTableScroller ||
+        !artifactCode ||
+        !tableHeader
+      ) {
         throw new Error("Report layout elements are missing.");
       }
       const coverStyle = getComputedStyle(cover);
@@ -502,6 +575,10 @@ test.describe("Task Report page", () => {
       const tableStyle = getComputedStyle(table);
       const bodyStyle = getComputedStyle(document.body);
       const shellStyle = getComputedStyle(shell);
+      const toolbarStyle = getComputedStyle(toolbar);
+      const artifactTableScrollerStyle = getComputedStyle(artifactTableScroller);
+      const artifactCodeStyle = getComputedStyle(artifactCode);
+      const tableHeaderStyle = getComputedStyle(tableHeader);
       const pageRules: string[] = [];
       for (const sheet of Array.from(document.styleSheets)) {
         try {
@@ -523,6 +600,12 @@ test.describe("Task Report page", () => {
         bodyBackground: bodyStyle.backgroundColor,
         bodyBackgroundImage: bodyStyle.backgroundImage,
         shellBackground: shellStyle.backgroundColor,
+        shellPrintColorAdjust: shellStyle.getPropertyValue("print-color-adjust"),
+        toolbarDisplay: toolbarStyle.display,
+        artifactTableScrollerOverflow: artifactTableScrollerStyle.overflowX,
+        artifactCodeOverflow: artifactCodeStyle.overflowX,
+        artifactCodeWhiteSpace: artifactCodeStyle.whiteSpace,
+        tableHeaderBackground: tableHeaderStyle.backgroundColor,
         pageRules,
       };
     });
@@ -533,6 +616,12 @@ test.describe("Task Report page", () => {
     expect(printLayout.bodyBackground).toBe("rgb(244, 238, 226)");
     expect(printLayout.bodyBackgroundImage).toBe("none");
     expect(printLayout.shellBackground).toBe("rgb(244, 238, 226)");
+    expect(printLayout.shellPrintColorAdjust).toBe("exact");
+    expect(printLayout.toolbarDisplay).toBe("none");
+    expect(printLayout.artifactTableScrollerOverflow).toBe("visible");
+    expect(printLayout.artifactCodeOverflow).toBe("visible");
+    expect(printLayout.artifactCodeWhiteSpace).toBe("pre-wrap");
+    expect(printLayout.tableHeaderBackground).toBe("rgb(235, 227, 211)");
     expect(printLayout.pageRules.some((rule) => /A4/i.test(rule))).toBe(true);
   });
 
@@ -605,15 +694,163 @@ test.describe("Task Report page", () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
   });
+
+  test("auto-opens print once after every Mermaid diagram settles, including failed diagrams, and the Print button reopens it without mutations", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000);
+    const loadResponse = await request.post("/api/examples/standard-change/load");
+    expect(loadResponse.status()).toBe(201);
+    const seeded = (await loadResponse.json()) as ReportDetail;
+    const taskId = seeded.id;
+
+    const diagramMarkdown = [
+      "# As-Is / To-Be View",
+      "",
+      "## As-Is Flow",
+      "",
+      "```mermaid",
+      "flowchart LR",
+      '  A["Client"] --> B["Service"]',
+      "```",
+      "",
+      "## To-Be Flow",
+      "",
+      "```mermaid",
+      "flowchart LR",
+      '  A["Broken --> -->',
+      "```",
+      "",
+    ].join("\n");
+    const editResponse = await request.post(
+      `/api/tasks/${taskId}/artifacts/as-is-to-be/edit`,
+      { data: { markdown: diagramMarkdown } },
+    );
+    expect(editResponse.status()).toBe(200);
+
+    const detail = await fetchTask(request, taskId);
+    const beforeSnapshot = readDatabaseSnapshot(taskId);
+
+    const reportRequests: string[] = [];
+    const mutationRequests: string[] = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (path.startsWith("/api/")) {
+        reportRequests.push(`${req.method()} ${path}`);
+      }
+      if (req.method() !== "GET") {
+        mutationRequests.push(`${req.method()} ${req.url()}`);
+      }
+    });
+
+    await page.goto(`/tasks/${taskId}/report`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: STANDARD_TITLE }),
+    ).toBeVisible();
+
+    const figures = page
+      .getByRole("region", { name: "Artifact: As-Is / To-Be View" })
+      .locator("[data-mermaid-diagram]");
+    await expect(figures).toHaveCount(2);
+    await expect(figures.nth(0)).toHaveAttribute("data-mermaid-status", "ready", {
+      timeout: 20_000,
+    });
+    await expect(figures.nth(1)).toHaveAttribute("data-mermaid-status", "error", {
+      timeout: 20_000,
+    });
+
+    // Print opened exactly once, after both diagrams settled, in light theme.
+    await expect
+      .poll(async () => (await printCalls(page)).length, { timeout: 10_000 })
+      .toBe(1);
+    const autoCalls = await printCalls(page);
+    expect(autoCalls[0]!.statuses).toEqual(["ready", "error"]);
+    expect(autoCalls[0]!.theme).toBe("light");
+
+    // It does not fire repeatedly while the report stays open.
+    await page.waitForTimeout(600);
+    expect(await printCalls(page)).toHaveLength(1);
+
+    // The visible button is keyboard-accessible and reopens the print dialog
+    // on demand, including after the automatic dialog was dismissed.
+    const printButton = page.getByRole("button", { name: "Print / Save as PDF" });
+    await expect(printButton).toBeVisible();
+    await expect(printButton).toBeEnabled();
+    await printButton.focus();
+    await expect(printButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await printCalls(page)).length).toBe(2);
+    expect((await printCalls(page))[1]!.statuses).toEqual(["ready", "error"]);
+    await printButton.click();
+    await expect.poll(async () => (await printCalls(page)).length).toBe(3);
+    expect((await printCalls(page))[2]!.statuses).toEqual(["ready", "error"]);
+
+    // The report remains usable after printing.
+    await expect(
+      page.getByRole("region", { name: "Sizing", exact: true }),
+    ).toBeVisible();
+
+    // Printing makes no server requests and mutates nothing.
+    expect(mutationRequests).toEqual([]);
+    expect(reportRequests.length).toBeGreaterThan(0);
+    expect(
+      reportRequests.every((entry) => entry === `GET /api/tasks/${taskId}`),
+      reportRequests.join(", "),
+    ).toBe(true);
+    expect(await fetchTask(request, taskId)).toEqual(detail);
+    expect(readDatabaseSnapshot(taskId)).toEqual(beforeSnapshot);
+  });
+
+  test("auto-opens print once for a report with no Mermaid diagrams", async ({
+    page,
+    request,
+  }) => {
+    const createResponse = await request.post("/api/tasks", {
+      data: {
+        title: "No diagram report Task",
+        rawRequest: "Print this report once.",
+        factorScores: {
+          blastRadius: 0,
+          reversibility: 0,
+          dataContractImpact: 0,
+          nfrSecurityCompliance: 0,
+          uncertaintyNovelty: 0,
+          dependencyCoordination: 0,
+          investmentStrategicImpact: 0,
+        },
+      },
+    });
+    expect(createResponse.status()).toBe(201);
+    const created = (await createResponse.json()) as ReportDetail;
+
+    await page.goto(`/tasks/${created.id}/report`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "No diagram report Task" }),
+    ).toBeVisible();
+    await expect(page.locator("[data-mermaid-diagram]")).toHaveCount(0);
+
+    await expect.poll(async () => (await printCalls(page)).length, { timeout: 5_000 }).toBe(1);
+    const calls = await printCalls(page);
+    expect(calls[0]!.statuses).toEqual([]);
+    expect(calls[0]!.theme).toBe("light");
+
+    await page.waitForTimeout(500);
+    expect(await printCalls(page)).toHaveLength(1);
+
+    await page.getByRole("button", { name: "Print / Save as PDF" }).click();
+    await expect.poll(async () => (await printCalls(page)).length).toBe(2);
+  });
 });
 
 test.describe("Task Report with AI Tailoring metadata", () => {
   test.use({ baseURL: runtime.aiBaseUrl });
 
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ page }) => {
     resetAiE2eDatabase();
     resetE2eDatabase();
     await resetFakeAi();
+    await stubPrint(page);
   });
 
   test("shows applied AI Tailoring outcome, model, tailored keys, and note in the cover summary", async ({
