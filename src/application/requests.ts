@@ -1,6 +1,8 @@
 import { scoreIntake, validateFactorScores, type FactorScores } from "@/domain/scoring";
 import {
+  isTier,
   validateTierOverride,
+  type Tier,
   type TierOverrideInput,
 } from "@/domain/tier";
 import type { Intake } from "@/domain/types";
@@ -156,6 +158,57 @@ export function parseCreateTaskInput(input: unknown): CreateTaskInput {
     override,
     aiTailoring,
   };
+}
+
+export interface TierChangeInput {
+  tier: Tier;
+  justification?: string;
+}
+
+const TIER_CHANGE_KEYS = new Set(["tier", "justification"]);
+
+/**
+ * Strictly validates the transport shape of a post-creation Tier change. Rules
+ * that depend on the Task (Tier Recommendation, non-whitespace justification
+ * for a Tier Override, no-op detection) are decided by the domain plan against
+ * the current Task inside the write transaction.
+ */
+export function parseTierChangeInput(input: unknown): TierChangeInput {
+  if (!isPlainObject(input)) {
+    throw validationError("The request body must be a JSON object.", {
+      body: "Provide a JSON object with a tier and optional justification.",
+    });
+  }
+
+  const fields = Object.create(null) as Record<string, string>;
+
+  for (const key of Object.keys(input)) {
+    if (!TIER_CHANGE_KEYS.has(key)) {
+      fields[key] = "Unknown field.";
+    }
+  }
+
+  let tier: Tier | null = null;
+  if (!isTier(input.tier)) {
+    fields.tier = "Select a valid Tier.";
+  } else {
+    tier = input.tier;
+  }
+
+  let justification: string | undefined;
+  if (input.justification !== undefined && input.justification !== null) {
+    if (typeof input.justification !== "string") {
+      fields.justification = "Justification must be a string.";
+    } else {
+      justification = input.justification;
+    }
+  }
+
+  if (Object.keys(fields).length > 0 || tier === null) {
+    throw validationError("The Tier change contains invalid or missing fields.", fields);
+  }
+
+  return justification === undefined ? { tier } : { tier, justification };
 }
 
 function readRequiredText(

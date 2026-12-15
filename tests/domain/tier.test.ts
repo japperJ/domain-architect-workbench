@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   TIERS,
   isTier,
+  planTierChange,
   resolveEffectiveTier,
   tierLabel,
   validateTierOverride,
@@ -66,6 +67,128 @@ describe("Tier Override validation", () => {
         justification: "Regulatory deadline and multi-quarter scope.",
       },
     });
+  });
+});
+
+describe("planning a Tier change after creation", () => {
+  const override = (tier: "quick-change" | "standard-change" | "major-implementation", justification: string) => ({
+    tier,
+    justification,
+    decidedAt: "2026-01-01T00:00:00.000Z",
+  });
+
+  it("is a no-op when the Tier Recommendation is selected and there is no Tier Override", () => {
+    expect(
+      planTierChange(
+        { effectiveTier: "quick-change", tierRecommendation: "quick-change", tierOverride: null },
+        { tier: "quick-change" },
+      ),
+    ).toEqual({ kind: "noop" });
+  });
+
+  it("clears an existing Tier Override when the Tier Recommendation is selected", () => {
+    expect(
+      planTierChange(
+        {
+          effectiveTier: "major-implementation",
+          tierRecommendation: "standard-change",
+          tierOverride: override("major-implementation", "Regulatory scope."),
+        },
+        { tier: "standard-change", justification: "ignored" },
+      ),
+    ).toEqual({ kind: "clear", fromTier: "major-implementation", toTier: "standard-change" });
+  });
+
+  it("sets a Tier Override with a trimmed justification for a different Tier", () => {
+    expect(
+      planTierChange(
+        { effectiveTier: "standard-change", tierRecommendation: "standard-change", tierOverride: null },
+        { tier: "major-implementation", justification: "  Multi-quarter regulatory scope.  " },
+      ),
+    ).toEqual({
+      kind: "set",
+      fromTier: "standard-change",
+      toTier: "major-implementation",
+      tier: "major-implementation",
+      justification: "Multi-quarter regulatory scope.",
+    });
+  });
+
+  it("rejects a missing or whitespace-only justification for a different Tier", () => {
+    const state = { effectiveTier: "quick-change" as const, tierRecommendation: "quick-change" as const, tierOverride: null };
+    for (const request of [
+      { tier: "standard-change" as const },
+      { tier: "standard-change" as const, justification: "   \n\t " },
+    ]) {
+      const plan = planTierChange(state, request);
+      expect(plan.kind).toBe("invalid");
+      if (plan.kind === "invalid") {
+        expect(Object.keys(plan.fields)).toEqual(["justification"]);
+        expect(plan.fields.justification).toBeTruthy();
+      }
+    }
+  });
+
+  it("treats re-sending the identical Tier Override state as a no-op after trimming", () => {
+    expect(
+      planTierChange(
+        {
+          effectiveTier: "major-implementation",
+          tierRecommendation: "standard-change",
+          tierOverride: override("major-implementation", "Regulatory scope."),
+        },
+        { tier: "major-implementation", justification: "  Regulatory scope.  " },
+      ),
+    ).toEqual({ kind: "noop" });
+  });
+
+  it("updates the justification when the same override Tier is sent with a different justification", () => {
+    expect(
+      planTierChange(
+        {
+          effectiveTier: "major-implementation",
+          tierRecommendation: "standard-change",
+          tierOverride: override("major-implementation", "Regulatory scope."),
+        },
+        { tier: "major-implementation", justification: "Additional governance needed." },
+      ),
+    ).toEqual({
+      kind: "set",
+      fromTier: "major-implementation",
+      toTier: "major-implementation",
+      tier: "major-implementation",
+      justification: "Additional governance needed.",
+    });
+  });
+
+  it("reports the current effective Tier as fromTier when switching between override Tiers", () => {
+    expect(
+      planTierChange(
+        {
+          effectiveTier: "major-implementation",
+          tierRecommendation: "quick-change",
+          tierOverride: override("major-implementation", "Regulatory scope."),
+        },
+        { tier: "standard-change", justification: "Cross-team design is enough." },
+      ),
+    ).toEqual({
+      kind: "set",
+      fromTier: "major-implementation",
+      toTier: "standard-change",
+      tier: "standard-change",
+      justification: "Cross-team design is enough.",
+    });
+  });
+
+  it("rejects an unknown Tier even though request parsing normally catches it", () => {
+    const plan = planTierChange(
+      { effectiveTier: "quick-change", tierRecommendation: "quick-change", tierOverride: null },
+      { tier: "enterprise" as unknown as "standard-change", justification: "Scope." },
+    );
+    expect(plan.kind).toBe("invalid");
+    if (plan.kind === "invalid") {
+      expect(Object.keys(plan.fields)).toEqual(["tier"]);
+    }
   });
 });
 
