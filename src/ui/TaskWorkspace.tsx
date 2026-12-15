@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { tierLabel } from "@/domain/tier";
 import {
@@ -12,11 +13,24 @@ import {
 } from "@/domain/types";
 import { ApiClientError, apiFetch } from "./api";
 import { ArtifactPreview } from "./ArtifactPreview";
+import {
+  CLOSED_ARTIFACT_EDITOR,
+  artifactEditorReducer,
+  guardDiscard,
+  isArtifactEditorDirty,
+  isArtifactEditorOpen,
+  mapArtifactSaveError,
+  resolvePendingDiscard,
+  type PendingGuardedAction,
+} from "./artifactEditing";
 import { Button, buttonClasses } from "./Button";
 import { Callout } from "./Callout";
 import { ChangeTierDialog } from "./ChangeTierDialog";
 import { Dialog } from "./Dialog";
+import { DiscardChangesDialog } from "./DiscardChangesDialog";
+import { Field, controlClasses } from "./Field";
 import { revisionSourceLabel } from "./format";
+import { useNotice } from "./NoticeProvider";
 import { ErrorState, LoadingState } from "./states";
 import { Tabs } from "./Tabs";
 import { TaskOverview } from "./TaskOverview";
@@ -35,6 +49,11 @@ type WorkspaceState =
   | { status: "ready"; detail: TaskDetail }
   | { status: "not-found" }
   | { status: "error"; message: string };
+
+interface SavedArtifactNotice {
+  artifactKey: string;
+  revisionNumber: number;
+}
 
 function groupedArtifacts(artifacts: ArtifactSnapshot[]) {
   return ARTIFACT_GROUPS.map((group) => ({
@@ -110,10 +129,25 @@ function BackIcon() {
   );
 }
 
-function BackToDashboard() {
+function BackToDashboard({ onNavigate }: { onNavigate?: (proceed: () => void) => void }) {
+  const router = useRouter();
   return (
     <Link
       href="/"
+      onClick={(event) => {
+        if (
+          !onNavigate ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        event.preventDefault();
+        onNavigate(() => router.push("/"));
+      }}
       className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-ink-muted transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
     >
       <BackIcon />
@@ -123,12 +157,17 @@ function BackToDashboard() {
 }
 
 export function TaskWorkspace({ taskId }: { taskId: string }) {
+  const { announce } = useNotice();
   const [state, setState] = useState<WorkspaceState>({ status: "loading" });
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [view, setView] = useState<WorkspaceView>("output-pack");
   const [changeTierOpen, setChangeTierOpen] = useState(false);
+  const [editor, dispatchEditor] = useReducer(artifactEditorReducer, CLOSED_ARTIFACT_EDITOR);
+  const [pendingDiscard, setPendingDiscard] = useState<PendingGuardedAction | null>(null);
+  const [savedNotice, setSavedNotice] = useState<SavedArtifactNotice | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -173,6 +212,34 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     };
   }, [taskId, refreshKey]);
 
+  const selectedArtifact = useMemo(() => {
+    if (state.status !== "ready") {
+      return null;
+    }
+    const artifacts = state.detail.latestRevision.artifacts;
+    return artifacts.find((artifact) => artifact.key === selectedKey) ?? artifacts[0] ?? null;
+  }, [state, selectedKey]);
+
+  const editorDirty =
+    state.status === "ready" &&
+    selectedArtifact !== null &&
+    isArtifactEditorDirty(editor, selectedArtifact.markdown);
+
+  // Browser-native page-leave guard: active only while the editor holds unsaved text.
+  useEffect(() => {
+    if (!editorDirty) {
+      return;
+    }
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [editorDirty]);
+
   function retryLoad() {
     setState({ status: "loading" });
     setRefreshKey((current) => current + 1);
@@ -181,14 +248,6 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   function handleTierUpdated(updated: TaskDetail) {
     setState({ status: "ready", detail: updated });
   }
-
-  const selectedArtifact = useMemo(() => {
-    if (state.status !== "ready") {
-      return null;
-    }
-    const artifacts = state.detail.latestRevision.artifacts;
-    return artifacts.find((artifact) => artifact.key === selectedKey) ?? artifacts[0] ?? null;
-  }, [state, selectedKey]);
 
   if (state.status === "loading") {
     return (
@@ -246,12 +305,144 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     );
   }
 
+  const isEditing = isArtifactEditorOpen(editor, selectedArtifact.key);
   const positionLabel = String(selectedArtifact.position).padStart(2, "0");
+  // Narrow once for closures declared below (TypeScript does not carry the
+  // early-return narrowing of `selectedArtifact` into hoisted function bodies).
+  const activeArtifact = selectedArtifact;
+
+  /**
+   * Reusable unsaved-change guard. Any action that would replace or hide the
+   * editor (Artifact or view switches, dashboard navigation, Change tier,
+   * Regeneration, Restore) must run through this: it proceeds immediately when
+   * the editor is clean, otherwise opens the discard confirmation and runs the
+   * action only if the architect confirms.
+   */
+  function confirmDiscard(action: () => void, description: string) {
+    const decision = guardDiscard(editorDirty, pendingDiscard, action, description);
+    if (decision.kind === "proceed") {
+      action();
+      return;
+    }
+    if (decision.kind === "confirm") {
+      setPendingDiscard(decision.pending);
+    }
+  }
+
+  function handleDiscardDecision(decision: "discard" | "cancel") {
+    const run = resolvePendingDiscard(pendingDiscard, decision);
+    setPendingDiscard(null);
+    if (run) {
+      dispatchEditor({ type: "discard" });
+      setSavedNotice(null);
+      run();
+    }
+  }
+
+  function selectArtifact(key: string) {
+    if (key === activeArtifact.key) {
+      setNavigatorOpen(false);
+      return;
+    }
+    const target = artifacts.find((artifact) => artifact.key === key);
+    if (!target) {
+      return;
+    }
+    // Close the mobile Artifact picker before stacking the discard confirmation.
+    if (navigatorOpen && editorDirty) {
+      setNavigatorOpen(false);
+    }
+    confirmDiscard(() => {
+      setSelectedKey(key);
+      setNavigatorOpen(false);
+      dispatchEditor({ type: "discard" });
+      setSavedNotice(null);
+    }, `switching to “${target.title}”`);
+  }
+
+  function changeView(nextView: WorkspaceView) {
+    if (nextView === view) {
+      return;
+    }
+    const label = WORKSPACE_TABS.find((tab) => tab.id === nextView)?.label ?? nextView;
+    confirmDiscard(() => {
+      setView(nextView);
+    }, `switching to the ${label} view`);
+  }
+
+  function toggleEditor() {
+    if (editor.status === "saving") {
+      return;
+    }
+    if (isEditing) {
+      confirmDiscard(() => {
+        dispatchEditor({ type: "discard" });
+        setSavedNotice(null);
+      }, "closing the editor");
+      return;
+    }
+    setSavedNotice(null);
+    dispatchEditor({
+      type: "open",
+      artifactKey: activeArtifact.key,
+      markdown: activeArtifact.markdown,
+    });
+  }
+
+  function discardEditor() {
+    if (editor.status === "saving") {
+      return;
+    }
+    dispatchEditor({ type: "discard" });
+    setSavedNotice(null);
+    announce(
+      editorDirty
+        ? `Discarded unsaved changes. Showing Revision ${latestRevision.number} content.`
+        : `Editor closed. Showing Revision ${latestRevision.number} content.`,
+    );
+  }
+
+  async function saveEditor() {
+    if (editor.status === "saving" || editor.artifactKey !== activeArtifact.key) {
+      return;
+    }
+    const artifactKey = activeArtifact.key;
+    const draft = editor.draft;
+    dispatchEditor({ type: "save_started" });
+
+    try {
+      const updated = await apiFetch<TaskDetail>(
+        `/api/tasks/${encodeURIComponent(detail.id)}/artifacts/${encodeURIComponent(artifactKey)}/edit`,
+        {
+          method: "POST",
+          body: JSON.stringify({ markdown: draft }),
+        },
+      );
+      dispatchEditor({ type: "save_succeeded", artifactKey, draft });
+      setState({ status: "ready", detail: updated });
+      setSavedNotice({ artifactKey, revisionNumber: updated.latestRevisionNumber });
+      announce(`Artifact edit saved as Revision ${updated.latestRevisionNumber}.`);
+    } catch (error) {
+      const mapped = mapArtifactSaveError(error);
+      dispatchEditor({ type: "save_failed", error: mapped.error, fieldError: mapped.fieldError });
+      if (mapped.fieldError) {
+        textareaRef.current?.focus();
+        announce(mapped.fieldError);
+      } else {
+        announce(mapped.error ?? "Could not save the Artifact edit.");
+      }
+    }
+  }
+
+  const savedNoticeVisible =
+    !isEditing && savedNotice !== null && savedNotice.artifactKey === selectedArtifact.key;
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <div className="mb-6 space-y-5">
-        <BackToDashboard />
+        <BackToDashboard
+          onNavigate={(proceed) => confirmDiscard(proceed, "leaving for the dashboard")}
+        />
         <div className="border-b border-rule pb-6">
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-primary">
             Task Workspace
@@ -292,7 +483,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
         <Tabs<WorkspaceView>
           items={WORKSPACE_TABS}
           value={view}
-          onChange={setView}
+          onChange={changeView}
           ariaLabel="Task Workspace views"
           idPrefix="workspace"
         />
@@ -304,7 +495,12 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           id="workspace-panel-overview"
           aria-labelledby="workspace-tab-overview"
         >
-          <TaskOverview detail={detail} onChangeTier={() => setChangeTierOpen(true)} />
+          <TaskOverview
+            detail={detail}
+            onChangeTier={() =>
+              confirmDiscard(() => setChangeTierOpen(true), "opening the Change tier dialog")
+            }
+          />
         </div>
       ) : (
       <div
@@ -324,7 +520,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
             <ArtifactNavigator
               artifacts={artifacts}
               selectedKey={selectedArtifact.key}
-              onSelect={setSelectedKey}
+              onSelect={selectArtifact}
             />
           </div>
         </aside>
@@ -389,8 +585,119 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
                 Markdown · Revision {latestRevision.number}
               </span>
             </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule px-5 py-2.5 sm:px-8 lg:px-10">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted">
+                {isEditing
+                  ? editorDirty
+                    ? "Editing · Unsaved changes"
+                    : "Editing · No unsaved changes"
+                  : `Viewing Revision ${latestRevision.number}`}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-pressed={isEditing}
+                  onClick={toggleEditor}
+                  disabled={editor.status === "saving"}
+                >
+                  Edit
+                </Button>
+                {isEditing ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={discardEditor}
+                      disabled={editor.status === "saving"}
+                    >
+                      Discard
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void saveEditor()}
+                      disabled={editor.status === "saving"}
+                      aria-busy={editor.status === "saving" || undefined}
+                    >
+                      {editor.status === "saving" ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="draft-spinner h-3.5 w-3.5 rounded-full border-2 border-primary-ink/40 border-t-primary-ink"
+                          />
+                          Saving…
+                        </>
+                      ) : (
+                        "Save changes"
+                      )}
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+
             <div className="px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
-              <ArtifactPreview markdown={selectedArtifact.markdown} />
+              {savedNoticeVisible ? (
+                <Callout tone="success" role="status" className="mb-6">
+                  Artifact saved as{" "}
+                  <strong className="font-semibold">Revision {savedNotice.revisionNumber}</strong>.
+                  The Output Pack now shows the saved content.
+                </Callout>
+              ) : null}
+
+              {isEditing ? (
+                <div className="space-y-5">
+                  {editor.error ? (
+                    <Callout tone="error" role="alert">
+                      {editor.error}
+                    </Callout>
+                  ) : null}
+                  <div className="grid items-start gap-5 min-[700px]:grid-cols-2">
+                    <Field
+                      id="artifact-markdown-editor"
+                      label="Markdown"
+                      hint="Edit the Artifact Markdown. The preview updates live; saving creates a new Revision."
+                      error={editor.fieldError ?? undefined}
+                      className="min-w-0"
+                    >
+                      {(control) => (
+                        <textarea
+                          {...control}
+                          ref={textareaRef}
+                          value={editor.draft}
+                          readOnly={editor.status === "saving"}
+                          onChange={(event) =>
+                            dispatchEditor({ type: "change", draft: event.target.value })
+                          }
+                          rows={20}
+                          spellCheck={false}
+                          className={controlClasses(
+                            Boolean(editor.fieldError),
+                            "min-h-[24rem] resize-y font-mono text-[13px] leading-relaxed",
+                          )}
+                        />
+                      )}
+                    </Field>
+                    <section
+                      aria-label="Live preview"
+                      className="min-w-0 rounded-md border border-rule bg-surface-muted/30 px-4 py-4 sm:px-5"
+                    >
+                      <p className="mb-3 border-b border-rule pb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted">
+                        Live preview
+                      </p>
+                      {editor.draft.trim().length > 0 ? (
+                        <ArtifactPreview markdown={editor.draft} />
+                      ) : (
+                        <p className="text-sm italic text-ink-muted">Nothing to preview yet.</p>
+                      )}
+                    </section>
+                  </div>
+                </div>
+              ) : (
+                <ArtifactPreview markdown={selectedArtifact.markdown} />
+              )}
             </div>
           </section>
         </div>
@@ -428,13 +735,19 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
           <ArtifactNavigator
             artifacts={artifacts}
             selectedKey={selectedArtifact.key}
-            onSelect={(key) => {
-              setSelectedKey(key);
-              setNavigatorOpen(false);
-            }}
+            onSelect={selectArtifact}
           />
         </div>
       </Dialog>
+
+      {pendingDiscard ? (
+        <DiscardChangesDialog
+          artifactTitle={selectedArtifact.title}
+          actionDescription={pendingDiscard.description}
+          onCancel={() => handleDiscardDecision("cancel")}
+          onConfirm={() => handleDiscardDecision("discard")}
+        />
+      ) : null}
     </main>
   );
 }

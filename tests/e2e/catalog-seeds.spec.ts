@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { appendEditedRevision, resetE2eDatabase } from "./support/database";
+import { resetE2eDatabase } from "./support/database";
 
 const FULL_CATALOG = [
   { position: 1, key: "task-brief", title: "Task Brief", group: "Core" },
@@ -265,12 +265,13 @@ test.describe("Seed Examples and cumulative Artifact Catalogs", () => {
       "",
       "Broken diagram source fixture.",
     ].join("\n");
-    const revisionNumber = appendEditedRevision({
-      taskId: detail.id,
-      artifactKey: "as-is-to-be",
-      markdown: brokenSource,
-    });
-    expect(revisionNumber).toBe(2);
+    const editResponse = await request.post(
+      `/api/tasks/${detail.id}/artifacts/as-is-to-be/edit`,
+      { data: { markdown: brokenSource } },
+    );
+    expect(editResponse.status()).toBe(200);
+    const edited = (await editResponse.json()) as { latestRevisionNumber: number };
+    expect(edited.latestRevisionNumber).toBe(2);
 
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
