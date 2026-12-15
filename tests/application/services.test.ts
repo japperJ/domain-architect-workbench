@@ -412,6 +412,7 @@ describe("SQLite database setup", () => {
         )
         .all() as Array<{ name: string }>;
       expect(schema.map((row) => row.name)).toEqual([
+        "app_settings",
         "audit_events",
         "revision_artifacts",
         "revisions",

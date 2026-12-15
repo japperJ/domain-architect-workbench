@@ -1,3 +1,4 @@
+import type { SavedAiSettings } from "./ports";
 import type { ExportFormat } from "@/domain/export";
 import { scoreIntake, validateFactorScores, type FactorScores } from "@/domain/scoring";
 import {
@@ -327,6 +328,156 @@ export function parseRevisionNumber(value: unknown): number | null {
     return Number.isSafeInteger(parsed) ? parsed : null;
   }
   return null;
+}
+
+export interface AiSettingsInput {
+  settings: SavedAiSettings;
+}
+
+const AI_SETTINGS_UNION_KEYS = new Set(["provider", "baseUrl", "model", "apiKey"]);
+const OPENAI_COMPATIBLE_KEYS = new Set(["provider", "baseUrl", "model", "apiKey"]);
+const OPENCODE_KEYS = new Set(["provider", "model"]);
+const HTTP_URL = /^https?:\/\//i;
+
+/**
+ * Strictly validates and normalizes a saved AI settings request. A manual
+ * endpoint requires baseUrl, a trimmed model, and an API key on first save or
+ * when switching from OpenCode; a blank or omitted API key keeps an existing
+ * saved manual key. OpenCode stores only its model and rejects manual
+ * credentials so no API key is copied or retained for it.
+ */
+export function parseAiSettingsInput(
+  input: unknown,
+  existing: SavedAiSettings | null = null,
+): AiSettingsInput {
+  if (!isPlainObject(input)) {
+    throw validationError("The AI settings request must be a JSON object.", {
+      body: "Provide a JSON object describing the AI provider settings.",
+    });
+  }
+
+  const fields = Object.create(null) as Record<string, string>;
+  const provider = input.provider;
+  if (provider !== "openai-compatible" && provider !== "opencode") {
+    fields.provider = "Choose OpenCode (local login) or an OpenAI-compatible endpoint.";
+  }
+
+  const allowedKeys =
+    provider === "opencode"
+      ? OPENCODE_KEYS
+      : provider === "openai-compatible"
+        ? OPENAI_COMPATIBLE_KEYS
+        : AI_SETTINGS_UNION_KEYS;
+  for (const key of Object.keys(input)) {
+    if (!AI_SETTINGS_UNION_KEYS.has(key)) {
+      fields[key] = "Unknown field.";
+    } else if (!allowedKeys.has(key)) {
+      if (provider === "opencode" && key === "apiKey") {
+        fields.apiKey = "OpenCode uses the local CLI login; do not send an API key.";
+      } else if (provider === "opencode" && key === "baseUrl") {
+        fields.baseUrl = "OpenCode uses a fixed endpoint; do not send a base URL.";
+      } else {
+        fields[key] = "Unknown field.";
+      }
+    }
+  }
+
+  if (provider === "opencode") {
+    let model = "";
+    if (input.model === undefined || input.model === null) {
+      fields.model = "Model is required.";
+    } else if (typeof input.model !== "string") {
+      fields.model = "Model must be a string.";
+    } else {
+      model = input.model.trim();
+      if (model.length === 0) {
+        fields.model = "Model is required.";
+      }
+    }
+    if (Object.keys(fields).length > 0) {
+      throw validationError("The AI settings contain invalid or missing fields.", fields);
+    }
+    return { settings: { provider: "opencode", model } };
+  }
+
+  if (provider !== "openai-compatible") {
+    throw validationError("The AI settings contain invalid or missing fields.", fields);
+  }
+
+  let baseUrl = "";
+  if (input.baseUrl === undefined || input.baseUrl === null) {
+    fields.baseUrl = "Base URL is required.";
+  } else if (typeof input.baseUrl !== "string") {
+    fields.baseUrl = "Base URL must be a string.";
+  } else {
+    const trimmed = input.baseUrl.trim();
+    if (trimmed.length === 0) {
+      fields.baseUrl = "Base URL is required.";
+    } else if (!HTTP_URL.test(trimmed)) {
+      fields.baseUrl = "Base URL must start with http:// or https://.";
+    } else {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          fields.baseUrl = "Base URL must start with http:// or https://.";
+        } else if (parsed.hostname.length === 0) {
+          fields.baseUrl = "Enter a valid Base URL.";
+        } else if (parsed.username.length > 0 || parsed.password.length > 0) {
+          fields.baseUrl = "Base URL must not include credentials.";
+        } else {
+          const normalized = trimmed.replace(/\/+$/, "");
+          if (normalized.length === 0) {
+            fields.baseUrl = "Enter a valid Base URL.";
+          } else {
+            baseUrl = normalized;
+          }
+        }
+      } catch {
+        fields.baseUrl = "Enter a valid Base URL.";
+      }
+    }
+  }
+
+  let model = "";
+  if (input.model === undefined || input.model === null) {
+    fields.model = "Model is required.";
+  } else if (typeof input.model !== "string") {
+    fields.model = "Model must be a string.";
+  } else {
+    model = input.model.trim();
+    if (model.length === 0) {
+      fields.model = "Model is required.";
+    }
+  }
+
+  let apiKey = "";
+  if (input.apiKey !== undefined && input.apiKey !== null) {
+    if (typeof input.apiKey !== "string") {
+      fields.apiKey = "API key must be a string.";
+    } else {
+      apiKey = input.apiKey.trim();
+    }
+  }
+  if (fields.apiKey === undefined && apiKey.length === 0) {
+    if (existing?.provider === "openai-compatible" && existing.apiKey.length > 0) {
+      apiKey = existing.apiKey;
+    } else {
+      fields.apiKey = "API key is required.";
+    }
+  }
+
+  if (Object.keys(fields).length > 0) {
+    throw validationError("The AI settings contain invalid or missing fields.", fields);
+  }
+
+  return {
+    settings: {
+      provider: "openai-compatible",
+      baseUrl,
+      apiKey,
+      model,
+    },
+  };
 }
 
 function readRequiredText(

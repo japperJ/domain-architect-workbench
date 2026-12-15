@@ -79,6 +79,7 @@ export function createOpenAiClient(
             Authorization: `Bearer ${config.apiKey}`,
             "Content-Type": "application/json",
             Accept: "application/json",
+            ...(config.headers ?? {}),
           },
           body: JSON.stringify({
             model: config.model,

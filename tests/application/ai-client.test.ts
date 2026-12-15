@@ -74,6 +74,25 @@ describe("OpenAI-compatible AI Provider client", () => {
     });
   });
 
+  it("sends optional provider headers such as the OpenCode session header without changing auth or model", async () => {
+    const { server: fake, client } = await setup(() => ({
+      status: 200,
+      body: chatCompletionBody("# Tailored\n\nBody."),
+    }));
+    const openCodeClient = createOpenAiClient({
+      baseUrl: `${fake.baseUrl}/v1`,
+      apiKey: API_KEY,
+      model: MODEL,
+      headers: { "x-opencode-session": "ses_test-session" },
+    });
+    await openCodeClient.complete({ system: "s", user: "u" });
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0].headers.authorization).toBe(`Bearer ${API_KEY}`);
+    expect(fake.requests[0].headers["x-opencode-session"]).toBe("ses_test-session");
+    expect((fake.requests[0].body as { model?: string }).model).toBe(MODEL);
+    expect(client).toBeDefined();
+  });
+
   it("throws structured errors without credentials or base URL for non-2xx responses and does not retry", async () => {
     const { server: fake, client } = await setup(() => ({
       status: 503,

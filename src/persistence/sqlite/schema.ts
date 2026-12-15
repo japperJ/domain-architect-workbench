@@ -1,8 +1,14 @@
 /**
- * Idempotent SQLite schema for Tasks, Revisions, ordered Revision Artifact
- * snapshots, and Audit Trail events. Every statement is safe to run on each startup.
+ * Idempotent SQLite schema for local application settings, Tasks, Revisions,
+ * ordered Revision Artifact snapshots, and Audit Trail events. Every statement
+ * is safe to run on each startup.
  */
 export const SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
