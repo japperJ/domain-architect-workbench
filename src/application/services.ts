@@ -4,6 +4,7 @@ import {
   listSeedExampleSummaries,
   type SeedExampleSummary,
 } from "@/domain/examples";
+import { buildCombinedMarkdown, buildExportZip, exportFilename } from "@/domain/export";
 import {
   planTierChange,
   type TierOverride,
@@ -36,6 +37,7 @@ import type {
 import {
   parseArtifactEditInput,
   parseCreateTaskInput,
+  parseExportFormat,
   parseRegenerateInput,
   parseRevisionNumber,
   parseTierChangeInput,
@@ -51,6 +53,12 @@ export interface WorkbenchServiceDependencies {
   aiClient?: AiClient | null;
 }
 
+export interface ExportDownload {
+  filename: string;
+  contentType: "application/zip" | "text/markdown; charset=utf-8";
+  body: Uint8Array<ArrayBuffer>;
+}
+
 export interface WorkbenchServices {
   listExamples(): Promise<SeedExampleSummary[]>;
   loadSeedExample(key: string): Promise<TaskDetail>;
@@ -62,6 +70,7 @@ export interface WorkbenchServices {
   editArtifact(taskId: string, artifactKey: string, input: unknown): Promise<TaskDetail>;
   getRevision(taskId: string, revisionNumber: unknown): Promise<RevisionDetail>;
   restoreRevision(taskId: string, revisionNumber: unknown): Promise<TaskDetail>;
+  exportTask(taskId: string, format: unknown): Promise<ExportDownload>;
 }
 
 const systemClock: Clock = {
@@ -533,6 +542,39 @@ export function createWorkbenchServices(
     return getTaskDetail(taskId);
   }
 
+  /**
+   * Formats the Task's latest Revision as a read-only ZIP or combined Markdown
+   * download. Formatting runs after the Revision read and outside any SQLite
+   * transaction; no Revision, Audit Trail event, or `updatedAt` change occurs.
+   */
+  async function exportTask(taskId: string, rawFormat: unknown): Promise<ExportDownload> {
+    const format = parseExportFormat(rawFormat);
+    const task = repository.getTask(taskId);
+    if (!task) {
+      throw notFoundError(`Task "${taskId}" was not found.`);
+    }
+    const revision = repository.getLatestRevisionWithArtifacts(taskId);
+    if (!revision) {
+      throw new Error(`Task "${taskId}" has no Revision.`);
+    }
+
+    const exportedAt = clock.now();
+    if (format === "zip") {
+      return {
+        filename: exportFilename(task.title, revision, "zip"),
+        contentType: "application/zip",
+        body: buildExportZip({ task, revision, exportedAt }),
+      };
+    }
+    return {
+      filename: exportFilename(task.title, revision, "markdown"),
+      contentType: "text/markdown; charset=utf-8",
+      body: new TextEncoder().encode(
+        buildCombinedMarkdown({ task, revision, exportedAt }),
+      ),
+    };
+  }
+
   return {
     listExamples,
     loadSeedExample,
@@ -544,5 +586,6 @@ export function createWorkbenchServices(
     editArtifact,
     getRevision,
     restoreRevision,
+    exportTask,
   };
 }

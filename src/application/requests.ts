@@ -1,3 +1,4 @@
+import type { ExportFormat } from "@/domain/export";
 import { scoreIntake, validateFactorScores, type FactorScores } from "@/domain/scoring";
 import {
   isTier,
@@ -295,6 +296,19 @@ export function parseRegenerateInput(input: unknown): RegenerateInput {
   }
 
   return { aiTailoring };
+}
+
+/**
+ * Parses the export format query value. Only the exact `zip` and `markdown`
+ * values are accepted; missing or unknown values are a 400 field error.
+ */
+export function parseExportFormat(input: unknown): ExportFormat {
+  if (input === "zip" || input === "markdown") {
+    return input;
+  }
+  throw validationError("The export format is invalid or missing.", {
+    format: "Choose the zip or markdown export format.",
+  });
 }
 
 const CANONICAL_REVISION_NUMBER = /^[1-9]\d*$/;
