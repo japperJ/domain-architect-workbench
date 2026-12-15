@@ -58,7 +58,7 @@ export function resetE2eDatabase(databasePath: string = e2eDatabasePath()): void
     db.exec("BEGIN IMMEDIATE;");
     try {
       db.exec(
-        "DELETE FROM audit_events; DELETE FROM revision_artifacts; DELETE FROM revisions; DELETE FROM tasks;",
+        "DELETE FROM app_settings; DELETE FROM audit_events; DELETE FROM revision_artifacts; DELETE FROM revisions; DELETE FROM tasks;",
       );
       db.exec("COMMIT;");
     } catch (error) {

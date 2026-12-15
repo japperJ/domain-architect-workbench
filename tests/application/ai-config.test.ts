@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { readAiConfig } from "@/ai/config";
 import { getAiStatus } from "@/app/api/_lib/container";
+import type { SettingsRepository } from "@/application/ports";
+
+const EMPTY_SETTINGS_REPOSITORY: SettingsRepository = {
+  get: () => null,
+  set: () => undefined,
+  delete: () => undefined,
+};
 
 const COMPLETE_ENV = {
   AI_BASE_URL: "https://provider.example/v1/",
@@ -41,7 +48,7 @@ describe("AI Provider configuration", () => {
   });
 
   it("exposes only availability and model name in AI status, never the API key or base URL", () => {
-    const available = getAiStatus(COMPLETE_ENV);
+    const available = getAiStatus(COMPLETE_ENV, { settingsRepository: EMPTY_SETTINGS_REPOSITORY });
     expect(available).toEqual({ available: true, model: "architect-model-1" });
     const serialized = JSON.stringify(available);
     expect(serialized).not.toContain("secret-key-123");
@@ -54,7 +61,7 @@ describe("AI Provider configuration", () => {
       { ...COMPLETE_ENV, AI_API_KEY: " " },
       { ...COMPLETE_ENV, AI_MODEL: undefined },
     ]) {
-      const status = getAiStatus(incomplete);
+      const status = getAiStatus(incomplete, { settingsRepository: EMPTY_SETTINGS_REPOSITORY });
       expect(status).toEqual({ available: false, model: null });
       expect(Object.keys(status).sort()).toEqual(["available", "model"]);
       expect(JSON.stringify(status)).not.toContain("secret-key-123");
@@ -69,18 +76,18 @@ describe("AI Provider configuration", () => {
       for (const key of keys) {
         delete process.env[key];
       }
-      expect(getAiStatus()).toEqual({ available: false, model: null });
+      expect(getAiStatus(process.env, { settingsRepository: EMPTY_SETTINGS_REPOSITORY })).toEqual({ available: false, model: null });
 
       process.env.AI_BASE_URL = "http://127.0.0.1:9999/v1";
       process.env.AI_API_KEY = "runtime-key";
       process.env.AI_MODEL = "runtime-model-a";
-      expect(getAiStatus()).toEqual({ available: true, model: "runtime-model-a" });
+      expect(getAiStatus(process.env, { settingsRepository: EMPTY_SETTINGS_REPOSITORY })).toEqual({ available: true, model: "runtime-model-a" });
 
       process.env.AI_MODEL = "runtime-model-b";
-      expect(getAiStatus()).toEqual({ available: true, model: "runtime-model-b" });
+      expect(getAiStatus(process.env, { settingsRepository: EMPTY_SETTINGS_REPOSITORY })).toEqual({ available: true, model: "runtime-model-b" });
 
       delete process.env.AI_API_KEY;
-      expect(getAiStatus()).toEqual({ available: false, model: null });
+      expect(getAiStatus(process.env, { settingsRepository: EMPTY_SETTINGS_REPOSITORY })).toEqual({ available: false, model: null });
     } finally {
       for (const key of keys) {
         if (original[key] === undefined) {

@@ -93,6 +93,33 @@ test.describe("Keyboard-only core workflows", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Task Brief" })).toBeVisible();
   });
 
+  test("opens Settings from the header and saves an OpenCode model using only the keyboard", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const settingsLink = page.getByRole("link", { name: "Settings" });
+    await tabUntil(page, settingsLink, { max: 8 });
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "AI status" })).toBeVisible();
+
+    const manualRadio = page.getByRole("radio", { name: /OpenAI-compatible endpoint/ });
+    await tabUntil(page, manualRadio, { max: 20 });
+    await expect(manualRadio).toBeChecked();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("radio", { name: /OpenCode \(local login\)/ })).toBeChecked();
+    await page.keyboard.press("Tab");
+    const model = page.getByLabel("Model", { exact: true });
+    await expect(model).toBeFocused();
+    await page.keyboard.type("kimi-k3");
+    const save = page.getByRole("button", { name: "Save settings" });
+    await tabUntil(page, save, { max: 8 });
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "AI settings saved." })).toBeVisible();
+    await expect(page.locator('header [aria-label="AI available: kimi-k3"]')).toBeVisible();
+  });
+
   test("completes the full New Task wizard by keyboard, including affected systems, scoring radios, override, review, and creation", async ({
     page,
     request,

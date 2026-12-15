@@ -185,6 +185,15 @@ test.describe("Theme completeness, system preference, and contrast", () => {
       await expect(page.getByRole("heading", { level: 2, name: "Review & generate" })).toBeFocused();
       await expectClean("wizard review step");
 
+      // Settings page: both provider panels and the environment summary.
+      await page.goto("/settings");
+      await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "AI status" })).toBeVisible();
+      await expectClean("settings manual provider");
+      await page.getByRole("radio", { name: /OpenCode \(local login\)/ }).check();
+      await expect(page.getByLabel("Model", { exact: true })).toBeVisible();
+      await expectClean("settings OpenCode provider");
+
       // Task Workspace: Output Pack, Overview, Revisions.
       await page.goto("/");
       await page.getByRole("link", { name: new RegExp(MAJOR_TITLE) }).click();

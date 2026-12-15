@@ -11,6 +11,8 @@ export interface E2eRuntime {
   aiDatabasePath: string;
   aiModel: string;
   aiApiKey: string;
+  opencodeModel: string;
+  opencodeKey: string;
 }
 
 function requiredEnv(name: string): string {
@@ -31,5 +33,7 @@ export function e2eRuntime(): E2eRuntime {
     aiDatabasePath: requiredEnv("DAW_E2E_AI_DATABASE_PATH"),
     aiModel: requiredEnv("DAW_E2E_AI_MODEL"),
     aiApiKey: requiredEnv("DAW_E2E_AI_API_KEY"),
+    opencodeModel: requiredEnv("DAW_E2E_OPENCODE_MODEL"),
+    opencodeKey: requiredEnv("DAW_E2E_OPENCODE_KEY"),
   };
 }

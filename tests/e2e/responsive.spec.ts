@@ -441,4 +441,30 @@ test.describe("Responsive breakpoints between mobile and desktop", () => {
     await expect(page.getByRole("navigation", { name: "Artifact navigator" })).toBeHidden();
     await expectNoHorizontalOverflow(page, "Quick Change workspace at 820px");
   });
+
+  test("settings page and both provider panels fit at 375px with visible controls", async ({
+    page,
+  }) => {
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "AI status" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "settings manual provider at 375px");
+    const baseUrl = page.getByLabel("Base URL", { exact: true });
+    await baseUrl.scrollIntoViewIfNeeded();
+    await expectWithinViewport(page, baseUrl, "settings base URL at 375px");
+    const save = page.getByRole("button", { name: "Save settings" });
+    await save.scrollIntoViewIfNeeded();
+    await expectWithinViewport(page, save, "settings save button at 375px");
+
+    await page.getByRole("radio", { name: /OpenCode \(local login\)/ }).check();
+    await expect(page.getByLabel("Model", { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "settings OpenCode provider at 375px");
+    const clear = page.getByRole("button", { name: "Clear saved settings" });
+    await clear.scrollIntoViewIfNeeded();
+    await expectWithinViewport(page, clear, "settings clear button at 375px");
+    const suggestions = page.getByText(/Model suggestions from the local CLI/);
+    await suggestions.scrollIntoViewIfNeeded();
+    await expectWithinViewport(page, suggestions, "settings model suggestions at 375px");
+    await expectNoHorizontalOverflow(page, "settings environment fallback at 375px");
+  });
 });

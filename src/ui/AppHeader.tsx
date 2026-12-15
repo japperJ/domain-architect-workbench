@@ -94,6 +94,46 @@ export function AppHeader() {
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <AiStatusPill />
           <ThemeToggle />
+          <Link
+            href="/settings"
+            aria-label="Settings"
+            title="Settings"
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
+                return;
+              }
+              const handled = guardNavigation(() => router.push("/settings"));
+              if (handled) {
+                event.preventDefault();
+              }
+            }}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-rule-strong bg-surface px-2 text-ink transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:px-2.5"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-4 w-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 6h16M4 12h16M4 18h16" />
+              <circle cx="9" cy="6" r="2" fill="var(--surface)" />
+              <circle cx="15" cy="12" r="2" fill="var(--surface)" />
+              <circle cx="8" cy="18" r="2" fill="var(--surface)" />
+            </svg>
+            <span className="hidden font-mono text-[11px] uppercase tracking-[0.12em] sm:inline">
+              Settings
+            </span>
+          </Link>
         </div>
       </div>
     </header>

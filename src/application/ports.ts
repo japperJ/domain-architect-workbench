@@ -22,13 +22,48 @@ export interface IdSource {
 }
 
 /**
- * Server-only AI Provider configuration. Never persisted to SQLite or exposed
- * to the browser; only the model name is surfaced through AI status.
+ * Server-only AI Provider configuration for one request-scoped client. The API
+ * key is never exposed to the browser; only the model name is surfaced through
+ * AI status. Optional extra headers are added only by providers that need them
+ * (for example OpenCode session headers).
  */
 export interface AiConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  headers?: Record<string, string>;
+}
+
+export type AiProvider = "openai-compatible" | "opencode";
+
+/** Saved local AI settings for a manual OpenAI-compatible endpoint. */
+export interface OpenAiCompatibleAiSettings {
+  provider: "openai-compatible";
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+/**
+ * Saved local AI settings for OpenCode. No API key is stored: the credential
+ * is resolved from the local OpenCode CLI login at request time.
+ */
+export interface OpenCodeAiSettings {
+  provider: "opencode";
+  model: string;
+}
+
+export type SavedAiSettings = OpenAiCompatibleAiSettings | OpenCodeAiSettings;
+
+/**
+ * Persistence port for local, server-only application settings stored as JSON
+ * values keyed by name. Values may contain credentials and must never be
+ * returned to the browser without redaction.
+ */
+export interface SettingsRepository {
+  get<T = unknown>(key: string): T | null;
+  set(key: string, value: unknown, updatedAt: string): void;
+  delete(key: string): void;
 }
 
 /** Port for one Chat Completions call to the AI Provider. Throws on any failure. */
