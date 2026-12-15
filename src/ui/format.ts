@@ -28,3 +28,18 @@ export function revisionSourceLabel(source: string): string {
       return source;
   }
 }
+
+export function aiOutcomeLabel(outcome: string): string {
+  switch (outcome) {
+    case "not_requested":
+      return "Not requested";
+    case "applied":
+      return "Applied";
+    case "partial_fallback":
+      return "Partially tailored with Fallback";
+    case "fallback":
+      return "Fallback to Deterministic Pack";
+    default:
+      return outcome;
+  }
+}

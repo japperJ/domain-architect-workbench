@@ -9,6 +9,8 @@ import {
   ARTIFACT_GROUPS,
   artifactGroupLabel,
   type ArtifactSnapshot,
+  type RevisionDetail,
+  type RevisionSummary,
   type TaskDetail,
 } from "@/domain/types";
 import { ApiClientError, apiFetch } from "./api";
@@ -29,19 +31,22 @@ import { ChangeTierDialog } from "./ChangeTierDialog";
 import { Dialog } from "./Dialog";
 import { DiscardChangesDialog } from "./DiscardChangesDialog";
 import { Field, controlClasses } from "./Field";
-import { revisionSourceLabel } from "./format";
+import { formatTimestamp, revisionSourceLabel } from "./format";
 import { useNotice } from "./NoticeProvider";
+import { RestoreRevisionDialog } from "./RestoreRevisionDialog";
+import { RevisionsPanel } from "./RevisionsPanel";
 import { ErrorState, LoadingState } from "./states";
 import { Tabs } from "./Tabs";
 import { TaskOverview } from "./TaskOverview";
 import { OverrideBadge, TierBadge } from "./TierBadge";
 import { cn } from "./cn";
 
-type WorkspaceView = "overview" | "output-pack";
+type WorkspaceView = "overview" | "output-pack" | "revisions";
 
 const WORKSPACE_TABS = [
   { id: "overview", label: "Overview" },
   { id: "output-pack", label: "Output Pack" },
+  { id: "revisions", label: "Revisions" },
 ] as const satisfies readonly { id: WorkspaceView; label: string }[];
 
 type WorkspaceState =
@@ -53,6 +58,13 @@ type WorkspaceState =
 interface SavedArtifactNotice {
   artifactKey: string;
   revisionNumber: number;
+}
+
+interface CopyNotice {
+  artifactKey: string;
+  revisionNumber: number;
+  status: "copied" | "error";
+  message: string;
 }
 
 function groupedArtifacts(artifacts: ArtifactSnapshot[]) {
@@ -167,6 +179,11 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   const [editor, dispatchEditor] = useReducer(artifactEditorReducer, CLOSED_ARTIFACT_EDITOR);
   const [pendingDiscard, setPendingDiscard] = useState<PendingGuardedAction | null>(null);
   const [savedNotice, setSavedNotice] = useState<SavedArtifactNotice | null>(null);
+  const [copyNotice, setCopyNotice] = useState<CopyNotice | null>(null);
+  const [earlierRevision, setEarlierRevision] = useState<RevisionDetail | null>(null);
+  const [revisionViewError, setRevisionViewError] = useState<string | null>(null);
+  const [loadingRevisionNumber, setLoadingRevisionNumber] = useState<number | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<RevisionSummary | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -216,12 +233,15 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     if (state.status !== "ready") {
       return null;
     }
-    const artifacts = state.detail.latestRevision.artifacts;
+    const artifacts = earlierRevision
+      ? earlierRevision.artifacts
+      : state.detail.latestRevision.artifacts;
     return artifacts.find((artifact) => artifact.key === selectedKey) ?? artifacts[0] ?? null;
-  }, [state, selectedKey]);
+  }, [state, selectedKey, earlierRevision]);
 
   const editorDirty =
     state.status === "ready" &&
+    earlierRevision === null &&
     selectedArtifact !== null &&
     isArtifactEditorDirty(editor, selectedArtifact.markdown);
 
@@ -288,8 +308,12 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   }
 
   const { detail } = state;
-  const artifacts = detail.latestRevision.artifacts;
   const latestRevision = detail.latestRevision;
+  const displayedRevision = earlierRevision ?? latestRevision;
+  const displayedArtifacts = displayedRevision.artifacts;
+  const displayedRevisionNumber = displayedRevision.number;
+  const isViewingEarlier = earlierRevision !== null;
+  const artifacts = displayedArtifacts;
 
   if (!selectedArtifact) {
     return (
@@ -305,7 +329,8 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     );
   }
 
-  const isEditing = isArtifactEditorOpen(editor, selectedArtifact.key);
+  const isEditing =
+    !isViewingEarlier && isArtifactEditorOpen(editor, selectedArtifact.key);
   const positionLabel = String(selectedArtifact.position).padStart(2, "0");
   // Narrow once for closures declared below (TypeScript does not carry the
   // early-return narrowing of `selectedArtifact` into hoisted function bodies).
@@ -335,6 +360,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     if (run) {
       dispatchEditor({ type: "discard" });
       setSavedNotice(null);
+      setCopyNotice(null);
       run();
     }
   }
@@ -357,6 +383,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       setNavigatorOpen(false);
       dispatchEditor({ type: "discard" });
       setSavedNotice(null);
+      setCopyNotice(null);
     }, `switching to “${target.title}”`);
   }
 
@@ -367,21 +394,154 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
     const label = WORKSPACE_TABS.find((tab) => tab.id === nextView)?.label ?? nextView;
     confirmDiscard(() => {
       setView(nextView);
+      setCopyNotice(null);
     }, `switching to the ${label} view`);
   }
 
+  async function loadRevisionForViewing(revision: RevisionSummary) {
+    setRevisionViewError(null);
+    if (revision.number === latestRevision.number) {
+      setEarlierRevision(null);
+      setSelectedKey((current) =>
+        latestRevision.artifacts.some((artifact) => artifact.key === current)
+          ? current
+          : (latestRevision.artifacts[0]?.key ?? null),
+      );
+      setView("output-pack");
+      dispatchEditor({ type: "discard" });
+      setSavedNotice(null);
+      setCopyNotice(null);
+      setNavigatorOpen(false);
+      return;
+    }
+
+    setLoadingRevisionNumber(revision.number);
+    try {
+      const fetched = await apiFetch<RevisionDetail>(
+        `/api/tasks/${encodeURIComponent(detail.id)}/revisions/${revision.number}`,
+      );
+      setEarlierRevision(fetched);
+      setSelectedKey((current) =>
+        fetched.artifacts.some((artifact) => artifact.key === current)
+          ? current
+          : (fetched.artifacts[0]?.key ?? null),
+      );
+      setView("output-pack");
+      dispatchEditor({ type: "discard" });
+      setSavedNotice(null);
+      setCopyNotice(null);
+      setNavigatorOpen(false);
+      announce(`Viewing Revision ${fetched.number} read-only.`);
+    } catch (error) {
+      const message =
+        error instanceof ApiClientError
+          ? error.message
+          : `Could not load Revision ${revision.number}. Check that the local server is running and try again.`;
+      setRevisionViewError(message);
+      announce(`Could not load Revision ${revision.number}. ${message}`);
+    } finally {
+      setLoadingRevisionNumber(null);
+    }
+  }
+
+  function viewRevision(revision: RevisionSummary) {
+    confirmDiscard(
+      () => {
+        void loadRevisionForViewing(revision);
+      },
+      revision.number === latestRevision.number
+        ? `viewing Revision ${revision.number}`
+        : `viewing Revision ${revision.number} read-only`,
+    );
+  }
+
+  function backToCurrent() {
+    confirmDiscard(() => {
+      setEarlierRevision(null);
+      setSelectedKey((current) =>
+        latestRevision.artifacts.some((artifact) => artifact.key === current)
+          ? current
+          : (latestRevision.artifacts[0]?.key ?? null),
+      );
+      dispatchEditor({ type: "discard" });
+      setSavedNotice(null);
+      setCopyNotice(null);
+      announce(`Returned to the current Revision (Revision ${latestRevision.number}).`);
+    }, "returning to the current Revision");
+  }
+
+  async function copyDisplayedMarkdown() {
+    const artifact = activeArtifact;
+    const revisionNumber = displayedRevisionNumber;
+    try {
+      if (
+        typeof navigator === "undefined" ||
+        typeof navigator.clipboard?.writeText !== "function"
+      ) {
+        throw new Error("The Clipboard API is unavailable.");
+      }
+      await navigator.clipboard.writeText(artifact.markdown);
+      const message = `Copied Markdown for “${artifact.title}” (Revision ${revisionNumber}).`;
+      setCopyNotice({
+        artifactKey: artifact.key,
+        revisionNumber,
+        status: "copied",
+        message,
+      });
+      announce(message);
+    } catch {
+      const message = `Could not copy Markdown for “${artifact.title}”. Select the Artifact text and copy it manually, or allow clipboard access in your browser.`;
+      setCopyNotice({
+        artifactKey: artifact.key,
+        revisionNumber,
+        status: "error",
+        message,
+      });
+      announce(message);
+    }
+  }
+
+  function requestRestore(revision: RevisionSummary) {
+    if (revision.number === detail.latestRevisionNumber) {
+      return;
+    }
+    confirmDiscard(() => {
+      setRestoreTarget(revision);
+    }, `restoring Revision ${revision.number}`);
+  }
+
+  function handleRestored(updated: TaskDetail, sourceRevisionNumber: number) {
+    setState({ status: "ready", detail: updated });
+    setEarlierRevision(null);
+    setSavedNotice(null);
+    setCopyNotice(null);
+    setRestoreTarget(null);
+    setRevisionViewError(null);
+    dispatchEditor({ type: "discard" });
+    setSelectedKey((current) =>
+      updated.latestRevision.artifacts.some((artifact) => artifact.key === current)
+        ? current
+        : (updated.latestRevision.artifacts[0]?.key ?? null),
+    );
+    announce(
+      `Revision ${sourceRevisionNumber} restored as Revision ${updated.latestRevisionNumber}.`,
+    );
+  }
+
   function toggleEditor() {
-    if (editor.status === "saving") {
+    if (isViewingEarlier || editor.status === "saving") {
       return;
     }
     if (isEditing) {
       confirmDiscard(() => {
         dispatchEditor({ type: "discard" });
         setSavedNotice(null);
+        setCopyNotice(null);
       }, "closing the editor");
       return;
     }
     setSavedNotice(null);
+    setCopyNotice(null);
     dispatchEditor({
       type: "open",
       artifactKey: activeArtifact.key,
@@ -420,6 +580,7 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
       );
       dispatchEditor({ type: "save_succeeded", artifactKey, draft });
       setState({ status: "ready", detail: updated });
+      setCopyNotice(null);
       setSavedNotice({ artifactKey, revisionNumber: updated.latestRevisionNumber });
       announce(`Artifact edit saved as Revision ${updated.latestRevisionNumber}.`);
     } catch (error) {
@@ -435,7 +596,18 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
   }
 
   const savedNoticeVisible =
-    !isEditing && savedNotice !== null && savedNotice.artifactKey === selectedArtifact.key;
+    !isViewingEarlier &&
+    !isEditing &&
+    savedNotice !== null &&
+    savedNotice.artifactKey === selectedArtifact.key;
+
+  const visibleCopyNotice =
+    !isEditing &&
+    copyNotice !== null &&
+    copyNotice.artifactKey === activeArtifact.key &&
+    copyNotice.revisionNumber === displayedRevisionNumber
+      ? copyNotice
+      : null;
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -502,6 +674,20 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
             }
           />
         </div>
+      ) : view === "revisions" ? (
+        <div
+          role="tabpanel"
+          id="workspace-panel-revisions"
+          aria-labelledby="workspace-tab-revisions"
+        >
+          <RevisionsPanel
+            detail={detail}
+            onView={viewRevision}
+            onRestore={requestRestore}
+            loadingRevisionNumber={loadingRevisionNumber}
+            error={revisionViewError}
+          />
+        </div>
       ) : (
       <div
         role="tabpanel"
@@ -512,7 +698,13 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
         <aside className="hidden lg:block">
           <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-lg border border-rule bg-surface p-4 shadow-[0_1px_0_var(--rule)]">
             <div className="mb-4 flex items-baseline justify-between gap-3 border-b border-rule pb-3">
-              <h2 className="font-serif text-lg font-semibold text-ink">Output Pack</h2>
+              <div>
+                <h2 className="font-serif text-lg font-semibold text-ink">Output Pack</h2>
+                <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                  Revision {displayedRevisionNumber} ·{" "}
+                  {isViewingEarlier ? "Read-only" : "Current"}
+                </p>
+              </div>
               <span className="font-mono text-[11px] text-ink-muted">
                 {artifacts.length} {artifacts.length === 1 ? "Artifact" : "Artifacts"}
               </span>
@@ -550,6 +742,39 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
             </Button>
           </div>
 
+          {isViewingEarlier && earlierRevision ? (
+            <section
+              aria-label="Read-only Revision"
+              className="flex flex-col gap-3 rounded-md border border-caution-rule bg-caution-surface px-4 py-3 text-sm leading-relaxed text-caution sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  Read-only · Viewing Revision {earlierRevision.number}
+                </p>
+                <p className="mt-0.5">
+                  Source: {revisionSourceLabel(earlierRevision.source)} ·{" "}
+                  <time dateTime={earlierRevision.createdAt}>
+                    {formatTimestamp(earlierRevision.createdAt)}
+                  </time>{" "}
+                  · Pack Tier: {tierLabel(earlierRevision.packTier)}. Earlier Revisions cannot be
+                  edited. Restore creates a new Revision and keeps this one intact.
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => requestRestore(earlierRevision)}
+                >
+                  Restore
+                </Button>
+                <Button variant="secondary" size="sm" onClick={backToCurrent}>
+                  Back to current
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
           <section
             aria-label={`Artifact: ${selectedArtifact.title}`}
             className="min-w-0 rounded-lg border border-rule bg-surface shadow-[0_1px_0_var(--rule)]"
@@ -582,17 +807,19 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
                 </span>
               </div>
               <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted">
-                Markdown · Revision {latestRevision.number}
+                Markdown · Revision {displayedRevisionNumber}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule px-5 py-2.5 sm:px-8 lg:px-10">
               <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted">
-                {isEditing
-                  ? editorDirty
-                    ? "Editing · Unsaved changes"
-                    : "Editing · No unsaved changes"
-                  : `Viewing Revision ${latestRevision.number}`}
+                {isViewingEarlier
+                  ? `Viewing Revision ${displayedRevisionNumber} · Read-only`
+                  : isEditing
+                    ? editorDirty
+                      ? "Editing · Unsaved changes"
+                      : "Editing · No unsaved changes"
+                    : `Viewing Revision ${displayedRevisionNumber}`}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -600,7 +827,12 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
                   size="sm"
                   aria-pressed={isEditing}
                   onClick={toggleEditor}
-                  disabled={editor.status === "saving"}
+                  disabled={isViewingEarlier || editor.status === "saving"}
+                  title={
+                    isViewingEarlier
+                      ? "Editing is unavailable while viewing an earlier Revision."
+                      : undefined
+                  }
                 >
                   Edit
                 </Button>
@@ -635,10 +867,34 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
                     </Button>
                   </>
                 ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void copyDisplayedMarkdown()}
+                  disabled={editor.status === "saving"}
+                >
+                  Copy Markdown
+                </Button>
               </div>
             </div>
 
             <div className="px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+              {visibleCopyNotice ? (
+                visibleCopyNotice.status === "copied" ? (
+                  <p
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="mb-6 rounded-md border border-success/40 bg-success-surface px-4 py-3 text-sm leading-relaxed text-success"
+                  >
+                    {visibleCopyNotice.message}
+                  </p>
+                ) : (
+                  <Callout tone="error" role="alert" className="mb-6">
+                    {visibleCopyNotice.message}
+                  </Callout>
+                )
+              ) : null}
+
               {savedNoticeVisible ? (
                 <Callout tone="success" role="status" className="mb-6">
                   Artifact saved as{" "}
@@ -712,6 +968,15 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
         />
       ) : null}
 
+      {restoreTarget ? (
+        <RestoreRevisionDialog
+          detail={detail}
+          revision={restoreTarget}
+          onClose={() => setRestoreTarget(null)}
+          onRestored={handleRestored}
+        />
+      ) : null}
+
       <Dialog
         open={navigatorOpen}
         onClose={() => setNavigatorOpen(false)}
@@ -721,7 +986,8 @@ export function TaskWorkspace({ taskId }: { taskId: string }) {
         <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-4">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-muted">
-              Output Pack · Revision {latestRevision.number}
+              Output Pack · Revision {displayedRevisionNumber}
+              {isViewingEarlier ? " · Read-only" : ""}
             </p>
             <h2 id="artifact-navigator-dialog-title" className="mt-1 font-serif text-xl font-semibold text-ink">
               Artifacts
