@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
+import { mermaidConfig, mermaidThemeVariables, readDocumentTokenReader } from "./mermaidTheme";
 import { useTheme } from "./theme";
 
 type RenderState =
@@ -15,28 +16,6 @@ type DisplayState =
 
 const ERROR_MESSAGE =
   "This Mermaid diagram could not be rendered. Check the diagram source for syntax errors.";
-
-const LIGHT_THEME_VARIABLES = {
-  background: "#fcf9f2",
-  primaryColor: "#e2eafa",
-  primaryTextColor: "#1a2430",
-  primaryBorderColor: "#1f4fb8",
-  lineColor: "#4d5966",
-  secondaryColor: "#f4eee2",
-  tertiaryColor: "#fcf9f2",
-  textColor: "#1a2430",
-};
-
-const DARK_THEME_VARIABLES = {
-  background: "#1a2129",
-  primaryColor: "#1d2b45",
-  primaryTextColor: "#efe8da",
-  primaryBorderColor: "#8db1ff",
-  lineColor: "#adb6c0",
-  secondaryColor: "#232c36",
-  tertiaryColor: "#1a2129",
-  textColor: "#efe8da",
-};
 
 // Mermaid keeps configuration in module state, so renders are serialized to
 // keep the active theme consistent when several diagrams mount or re-theme.
@@ -73,24 +52,21 @@ export function MermaidDiagram({ chart }: { chart: string }) {
           return;
         }
         const mermaid = imported.default;
-        const dark = theme === "dark";
+        // Read the live drafting-desk tokens after the theme class is applied so
+        // the SVG uses the same palette as every other surface.
+        const themeVariables = mermaidThemeVariables(readDocumentTokenReader());
         const result = await enqueueRender(async () => {
           if (cancelled) {
             return null;
           }
-          mermaid.initialize({
-            startOnLoad: false,
-            securityLevel: "strict",
-            suppressErrorRendering: true,
-            theme: dark ? "dark" : "neutral",
-            fontFamily:
-              '"Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-            themeVariables: dark ? DARK_THEME_VARIABLES : LIGHT_THEME_VARIABLES,
-          });
+          mermaid.initialize(mermaidConfig(themeVariables));
           return mermaid.render(renderId, chart);
         });
         if (cancelled || result === null) {
           return;
+        }
+        if (typeof result.svg !== "string" || result.svg.trim().length === 0) {
+          throw new Error("Mermaid returned an empty diagram.");
         }
         setState({ key: renderKey, status: "ready", svg: result.svg });
       } catch {
@@ -131,6 +107,9 @@ export function MermaidDiagram({ chart }: { chart: string }) {
           <div
             className="draft-mermaid-canvas"
             data-mermaid-canvas
+            role="group"
+            aria-label="Diagram canvas (scroll horizontally to view the whole diagram)"
+            tabIndex={0}
             dangerouslySetInnerHTML={{ __html: displayState.svg }}
           />
           <details className="draft-mermaid-details">

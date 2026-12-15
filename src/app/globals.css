@@ -9,14 +9,14 @@
   --ink: #1a2430;
   --ink-muted: #4d5966;
   --rule: #d5cab6;
-  --rule-strong: #a99b82;
+  --rule-strong: #877960;
   --primary: #1f4fb8;
   --primary-hover: #173e93;
   --primary-ink: #ffffff;
   --primary-soft: #e2eafa;
   --caution: #7a4a00;
   --caution-surface: #f9edd2;
-  --caution-rule: #d6ac5c;
+  --caution-rule: #a87a28;
   --danger: #a1251b;
   --danger-surface: #fbe7e3;
   --success: #1c6542;
@@ -36,14 +36,14 @@
   --ink: #efe8da;
   --ink-muted: #adb6c0;
   --rule: #33404c;
-  --rule-strong: #506070;
+  --rule-strong: #738495;
   --primary: #8db1ff;
   --primary-hover: #a9c4ff;
   --primary-ink: #0b1730;
   --primary-soft: #1d2b45;
   --caution: #f1b65a;
   --caution-surface: #2d2517;
-  --caution-rule: #6b5327;
+  --caution-rule: #8a6c33;
   --danger: #ff9a8f;
   --danger-surface: #36201e;
   --success: #7ed3a4;
@@ -254,6 +254,8 @@
   height: 1rem;
   margin-top: 0.38rem;
   accent-color: var(--primary);
+  /* Rendered task lists are read-only; keep the control at full contrast. */
+  opacity: 1;
 }
 
 .draft-prose li.task-list-item > p {
@@ -359,12 +361,24 @@
 
 .draft-prose .draft-mermaid-canvas {
   display: flex;
-  justify-content: center;
   overflow-x: auto;
+  padding-bottom: 0.25rem;
 }
 
+.draft-prose .draft-mermaid-canvas:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/*
+ * Diagrams keep their natural, legible type size. A wide diagram scrolls
+ * horizontally inside its canvas, and auto margins centre it when it fits
+ * without clipping the leading edge when it does not.
+ */
 .draft-prose .draft-mermaid-canvas svg {
-  max-width: 100%;
+  flex: none;
+  margin-inline: auto;
+  max-width: none;
   height: auto;
 }
 
