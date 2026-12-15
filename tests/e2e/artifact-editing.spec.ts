@@ -146,7 +146,10 @@ test.describe("Artifact editing with live preview", () => {
     await expect(editor(page)).toHaveCount(0);
     await expect(editButton(page)).toHaveAttribute("aria-pressed", "false");
     await expect(liveAnnouncement(page)).toHaveText("Artifact edit saved as Revision 2.");
-    await expect(pane(page).getByRole("status")).toContainText("Revision 2");
+    // The saved notice is a visible, non-live echo; the global live region above is the single announcement.
+    const savedNotice = pane(page).getByRole("note");
+    await expect(savedNotice).toContainText("Revision 2");
+    await expect(savedNotice).not.toHaveAttribute("aria-live");
     await expect(
       pane(page).getByRole("heading", { level: 1, name: "Edited Task Brief" }),
     ).toBeVisible();

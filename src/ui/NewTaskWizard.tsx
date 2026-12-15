@@ -4,12 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { FactorKey } from "@/domain/scoring";
+import { FACTOR_KEYS, type FactorKey } from "@/domain/scoring";
 import type { Tier } from "@/domain/tier";
 import type { TaskDetail } from "@/domain/types";
 import { ApiClientError, apiFetch } from "./api";
 import { Callout } from "./Callout";
-import { useNotice } from "./NoticeProvider";
 import { cn } from "./cn";
 import { RequestStep } from "./wizard/RequestStep";
 import { ReviewStep } from "./wizard/ReviewStep";
@@ -23,6 +22,7 @@ import {
   validateAllSteps,
   validateRequestStep,
   validateRightSizeStep,
+  factorErrorKey,
   type FieldErrors,
   type WizardAiStatus,
   type WizardDraft,
@@ -34,6 +34,40 @@ const STEPS: ReadonlyArray<{ number: WizardStep; label: string }> = [
   { number: 2, label: "Right-size" },
   { number: 3, label: "Review & generate" },
 ];
+
+const REQUEST_FIELD_IDS: ReadonlyArray<readonly [string, string]> = [
+  ["title", "task-title"],
+  ["rawRequest", "task-raw-request"],
+  ["desiredOutcome", "task-desired-outcome"],
+  ["requester", "task-requester"],
+  ["affectedSystems", "affected-system-input"],
+  ["constraints", "task-constraints"],
+];
+
+/** Moves keyboard focus to the first highlighted field after client validation. */
+function focusFirstInvalidRequestField(errors: FieldErrors): void {
+  const entry = REQUEST_FIELD_IDS.find(([key]) => key in errors);
+  if (entry) {
+    document.getElementById(entry[1])?.focus();
+  }
+}
+
+function focusFirstInvalidRightSizeField(errors: FieldErrors): void {
+  const missingFactor = FACTOR_KEYS.find((key) => factorErrorKey(key) in errors);
+  if (missingFactor) {
+    document
+      .querySelector<HTMLInputElement>(`input[name="${missingFactor}"][value="0"]`)
+      ?.focus();
+    return;
+  }
+  if ("override.tier" in errors) {
+    document.getElementById("override-tier")?.focus();
+    return;
+  }
+  if ("override.justification" in errors) {
+    document.getElementById("override-justification")?.focus();
+  }
+}
 
 type RequestTextField =
   | "title"
@@ -66,7 +100,6 @@ function BackIcon() {
 
 export function NewTaskWizard() {
   const router = useRouter();
-  const { announce } = useNotice();
   const [draft, setDraft] = useState<WizardDraft>(createEmptyDraft);
   const [step, setStep] = useState<WizardStep>(1);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -193,6 +226,7 @@ export function NewTaskWizard() {
     if (Object.keys(stepErrors).length > 0) {
       setErrors(stepErrors);
       setFieldBanner("Check the highlighted fields to continue.");
+      focusFirstInvalidRequestField(stepErrors);
       return;
     }
     resetFeedback();
@@ -204,6 +238,7 @@ export function NewTaskWizard() {
     if (Object.keys(stepErrors).length > 0) {
       setErrors(stepErrors);
       setFieldBanner("Check the highlighted fields to continue.");
+      focusFirstInvalidRightSizeField(stepErrors);
       return;
     }
     resetFeedback();
@@ -251,21 +286,20 @@ export function NewTaskWizard() {
     } catch (error) {
       submitLockRef.current = false;
       setSubmitting(false);
+      // The visible role="alert" banners (inline field summary or general
+      // error) are the single announcements for a failed creation.
       if (error instanceof ApiClientError) {
         if (error.fields && Object.keys(error.fields).length > 0) {
           setErrors(error.fields);
           setFieldBanner(error.message);
           setStep(firstErrorStep(error.fields));
-          announce("The Task was not created. Review the highlighted fields.");
         } else {
           setGeneralError(error.message);
-          announce(error.message);
         }
       } else {
-        const message =
-          "Could not create the Task. Check that the local server is running and try again.";
-        setGeneralError(message);
-        announce(message);
+        setGeneralError(
+          "Could not create the Task. Check that the local server is running and try again.",
+        );
       }
     }
   }

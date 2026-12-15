@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "./api";
+import { useNavigationGuard } from "./navigationGuard";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface AiStatusResponse {
@@ -76,12 +78,30 @@ function AiStatusPill() {
 }
 
 export function AppHeader() {
+  const router = useRouter();
+  const { guardNavigation } = useNavigationGuard();
+
   return (
     <header className="sticky top-0 z-30 border-b border-rule bg-paper/95 backdrop-blur-sm">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <Link
           href="/"
           aria-label="Domain Architect Workbench — dashboard"
+          onClick={(event) => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            ) {
+              return;
+            }
+            const handled = guardNavigation(() => router.push("/"));
+            if (handled) {
+              event.preventDefault();
+            }
+          }}
           className="flex min-w-0 items-center gap-2.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus sm:gap-3"
         >
           <span

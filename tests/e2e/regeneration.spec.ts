@@ -614,7 +614,8 @@ test.describe("Regeneration and pack/Tier reconciliation", () => {
     await expect(dialog).toBeVisible();
     await expect(confirmButton).toBeEnabled();
     await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
-    await expect(liveAnnouncement(page)).toContainText("Could not regenerate the Output Pack.");
+    // The in-dialog alert is the single announcement; the global live region is not duplicated.
+    await expect(liveAnnouncement(page)).not.toContainText("Could not regenerate");
     await expect(taskStatus(page)).toContainText("Revision 1 · Generated");
     expect(await (await request.get(`/api/tasks/${taskId}`)).json()).toEqual(before);
     await page.unroute(/\/api\/tasks\/[^/]+\/revisions$/);

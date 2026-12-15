@@ -9,7 +9,6 @@ import { Button } from "./Button";
 import { Callout } from "./Callout";
 import { Dialog } from "./Dialog";
 import { revisionSourceLabel } from "./format";
-import { useNotice } from "./NoticeProvider";
 import { OverrideBadge, TierBadge } from "./TierBadge";
 
 interface AiStatusResponse {
@@ -46,7 +45,6 @@ export function RegenerateDialog({
   onClose(): void;
   onRegenerated(updated: TaskDetail): void;
 }) {
-  const { announce } = useNotice();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatusState>({ status: "loading" });
@@ -108,10 +106,10 @@ export function RegenerateDialog({
       onRegenerated(updated);
       onClose();
     } catch (caught) {
-      const message = mapRegenerateError(caught, nextRevisionNumber);
+      // The in-dialog alert is the single announcement for this failure; do not
+      // duplicate it in the global live region.
       setSubmitting(false);
-      setError(message);
-      announce(`Could not regenerate the Output Pack. ${message}`);
+      setError(mapRegenerateError(caught, nextRevisionNumber));
     }
   }
 
@@ -122,6 +120,8 @@ export function RegenerateDialog({
       titleId="regenerate-dialog-title"
       describedById="regenerate-dialog-description"
       initialFocusRef={cancelRef}
+      dismissible={!submitting}
+      busy={submitting}
       className="sm:max-w-lg"
     >
       <div className="flex items-start justify-between gap-4 border-b border-rule px-5 py-4">

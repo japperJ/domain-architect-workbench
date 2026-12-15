@@ -482,7 +482,8 @@ test.describe("AI Tailoring on the AI-configured app instance", () => {
     await expect(checkbox).toBeEnabled();
     await expect(taskStatus(page)).toContainText("Revision 1 · Generated");
     expect(await fetchDetail(request, taskId)).toEqual(before);
-    await expect(liveAnnouncement(page)).toContainText("Could not regenerate the Output Pack.");
+    // The in-dialog alert is the single announcement; the global live region is not duplicated.
+    await expect(liveAnnouncement(page)).not.toContainText("Could not regenerate");
 
     // Escape still closes the dialog and returns focus to the trigger.
     await page.keyboard.press("Escape");

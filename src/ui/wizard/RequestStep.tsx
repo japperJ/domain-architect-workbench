@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type KeyboardEvent, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { Button, buttonClasses } from "../Button";
 import { Callout } from "../Callout";
@@ -36,6 +36,7 @@ export function RequestStep({
   onContinue,
 }: RequestStepProps) {
   const [systemInput, setSystemInput] = useState("");
+  const systemInputRef = useRef<HTMLInputElement>(null);
 
   function addSystem() {
     const trimmed = systemInput.trim();
@@ -44,10 +45,14 @@ export function RequestStep({
     }
     onAffectedSystemsChange([...draft.affectedSystems, trimmed]);
     setSystemInput("");
+    // Adding disables the Add button, so keep focus on the entry input.
+    systemInputRef.current?.focus();
   }
 
   function removeSystem(index: number) {
     onAffectedSystemsChange(draft.affectedSystems.filter((_, current) => current !== index));
+    // The Remove button disappears with its row; return focus to the entry input.
+    systemInputRef.current?.focus();
   }
 
   function handleSystemKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -223,6 +228,7 @@ export function RequestStep({
                   Add a system or team
                 </label>
                 <input
+                  ref={systemInputRef}
                   id="affected-system-input"
                   type="text"
                   value={systemInput}
