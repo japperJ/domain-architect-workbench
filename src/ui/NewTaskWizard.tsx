@@ -24,6 +24,7 @@ import {
   validateRequestStep,
   validateRightSizeStep,
   type FieldErrors,
+  type WizardAiStatus,
   type WizardDraft,
   type WizardStep,
 } from "./wizard/model";
@@ -40,6 +41,11 @@ type RequestTextField =
   | "desiredOutcome"
   | "requester"
   | "constraints";
+
+interface AiStatusResponse {
+  available: boolean;
+  model: string | null;
+}
 
 function BackIcon() {
   return (
@@ -67,9 +73,46 @@ export function NewTaskWizard() {
   const [fieldBanner, setFieldBanner] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [aiStatus, setAiStatus] = useState<WizardAiStatus>({ status: "loading" });
+  const [aiTailoring, setAiTailoring] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef<WizardStep>(1);
   const submitLockRef = useRef(false);
+
+  // AI availability is read from the server on every visit to Review & generate
+  // so environment changes take effect without a reload. When AI is
+  // unavailable the choice is reset and no checkbox is rendered.
+  useEffect(() => {
+    if (step !== 3) {
+      return;
+    }
+    let cancelled = false;
+    apiFetch<AiStatusResponse>("/api/ai/status")
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+        const available =
+          response.available === true && typeof response.model === "string";
+        setAiStatus({
+          status: "ready",
+          available,
+          model: typeof response.model === "string" ? response.model : null,
+        });
+        if (!available) {
+          setAiTailoring(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAiStatus({ status: "ready", available: false, model: null });
+          setAiTailoring(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step]);
 
   useEffect(() => {
     if (previousStepRef.current !== step) {
@@ -198,9 +241,11 @@ export function NewTaskWizard() {
     resetFeedback();
 
     try {
+      const aiRequested =
+        aiStatus.status === "ready" && aiStatus.available && aiTailoring;
       const detail = await apiFetch<TaskDetail>("/api/tasks", {
         method: "POST",
-        body: JSON.stringify(buildCreateTaskPayload(draft)),
+        body: JSON.stringify(buildCreateTaskPayload(draft, { aiTailoring: aiRequested })),
       });
       router.push(`/tasks/${detail.id}`);
     } catch (error) {
@@ -338,7 +383,10 @@ export function NewTaskWizard() {
             unrenderedErrors={unrenderedErrors}
             generalError={generalError}
             submitting={submitting}
+            aiStatus={aiStatus}
+            aiTailoring={aiTailoring}
             headingRef={headingRef}
+            onAiTailoringChange={setAiTailoring}
             onBack={handleBackFromReview}
             onCreate={handleCreate}
           />
