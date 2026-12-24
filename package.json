@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Local-first workbench that right-sizes a Task into a Tier and produces a proportionate Output Pack of architecture Artifacts.",
+  "description": "Local-first software architecture workbench for domain and solution architects: right-size a change, generate technical design docs, ADRs, Mermaid diagrams, and PDF reports, with optional AI tailoring.",
   "engines": {
     "node": ">=24"
   },

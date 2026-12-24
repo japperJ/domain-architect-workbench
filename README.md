@@ -1,6 +1,10 @@
 # Domain Architect Workbench
 
-A local-first, single-user workbench where a domain architect captures an incoming Task, right-sizes it into a Tier with the Tier Scoring Model, and produces a proportionate Output Pack of architecture Artifacts.
+A local-first, single-user **software architecture workbench** and **technical design document generator** for domain architects, solution architects, and enterprise architects. It captures an incoming Task, right-sizes it into a Tier with the Tier Scoring Model, and produces a proportionate Output Pack of architecture Artifacts — Markdown design documents, checklists, decision records, and Mermaid diagrams.
+
+In practice, that is a repeatable path from a change request or project intake to the architecture documentation a change actually needs: Task Brief, Sizing Rationale, Impact Checklist, Acceptance Criteria, Architecture Decision Record (ADR), Target Architecture, Bounded Context & Context Map, migration and roadmap plans, review checklists, and more — exported as Markdown, ZIP, or a print-ready PDF Task Report.
+
+It is a lightweight, open-source alternative to heavyweight enterprise architecture (EA) tools for architects and tech leads who want right-sized design docs locally, with no required account, external database, cloud service, or AI provider.
 
 Domain Architect Workbench turns a structured Intake into a complete Markdown Output Pack:
 
